@@ -6,11 +6,15 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using Path = System.IO.Path;
 
 namespace ImgSeek
 {
@@ -21,6 +25,8 @@ namespace ImgSeek
         private CancellationTokenSource? _cts;
         private string _activeFolder = "";
         private string _activeTerm  = "";
+        private int _previewIndex = -1;
+        private readonly DispatcherTimer _msgTimer = new() { Interval = TimeSpan.FromSeconds(3.5) };
 
         public MainWindow()
         {
@@ -35,26 +41,80 @@ namespace ImgSeek
             }
             catch { }
 
-            WireHints(FolderBox, FolderHintTb);
-            WireHints(SearchBox, SearchHintTb);
+            WireHints(FolderBox, FolderHintTb, ClearFolderBtn);
+            WireHints(SearchBox, SearchHintTb, ClearSearchBtn);
 
-            // Register drag & drop
+            _msgTimer.Tick += (_, _) =>
+            {
+                _msgTimer.Stop();
+                HideMsg();
+            };
+
+            // Register drag & drop with visual overlay feedback
             AllowDrop = true;
-            DragOver += MainWindow_DragOver;
-            Drop += MainWindow_Drop;
-
+            DragEnter += MainWindow_DragEnter;
+            DragOver  += MainWindow_DragOver;
+            DragLeave += MainWindow_DragLeave;
+            Drop      += MainWindow_Drop;
         }
 
-        // ── Overlay hints ────────────────────────────────────────────────────────
-        private static void WireHints(TextBox tb, TextBlock hint)
+        // ── Overlay hints & clear buttons ────────────────────────────────────────
+        private static void WireHints(TextBox tb, TextBlock hint, Button clearBtn)
         {
-            void Refresh() => hint.Visibility = string.IsNullOrEmpty(tb.Text)
-                ? Visibility.Visible : Visibility.Collapsed;
+            void Refresh()
+            {
+                bool empty = string.IsNullOrEmpty(tb.Text);
+                hint.Visibility     = empty ? Visibility.Visible : Visibility.Collapsed;
+                clearBtn.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+            }
             tb.TextChanged += (_, _) => Refresh();
             Refresh();
         }
 
+        private void ClearFolder_Click(object sender, RoutedEventArgs e)
+        {
+            FolderBox.Clear();
+            FolderBox.Focus();
+        }
+
+        private void ClearSearch_Click(object sender, RoutedEventArgs e)
+        {
+            SearchBox.Clear();
+            SearchBox.Focus();
+        }
+
         private string GetInput(TextBox tb) => tb.Text.Trim();
+
+        // ── Keyboard Shortcuts ───────────────────────────────────────────────────
+        private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (PreviewOverlay.Visibility == Visibility.Visible)
+            {
+                if (e.Key == Key.Escape) { ClosePreview(); e.Handled = true; return; }
+                if (e.Key == Key.Left)   { NavigatePreview(-1); e.Handled = true; return; }
+                if (e.Key == Key.Right)  { NavigatePreview(1); e.Handled = true; return; }
+            }
+
+            if (Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                if (e.Key == Key.F) { SearchBox.Focus(); SearchBox.SelectAll(); e.Handled = true; return; }
+                if (e.Key == Key.O && ScanBtn.IsEnabled) { Browse_Click(this, new RoutedEventArgs()); e.Handled = true; return; }
+            }
+
+            if (e.Key == Key.Escape)
+            {
+                if (_cts != null && CancelBtn.IsEnabled)
+                {
+                    Cancel_Click(this, new RoutedEventArgs());
+                    e.Handled = true;
+                }
+                else if (MsgBar.Visibility == Visibility.Visible)
+                {
+                    HideMsg();
+                    e.Handled = true;
+                }
+            }
+        }
 
         // ── Browse ───────────────────────────────────────────────────────────────
         private void Browse_Click(object sender, RoutedEventArgs e)
@@ -87,12 +147,12 @@ namespace ImgSeek
             string term   = GetInput(SearchBox);
 
             var folders = folder.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (folders.Length == 0) { ShowMsg("⚠  Please enter a folder path to scan.", error: true); return; }
+            if (folders.Length == 0) { ShowMsg("Please enter or drop a folder path to scan.", error: true); FolderBox.Focus(); return; }
             foreach (var f in folders)
             {
-                if (!Directory.Exists(f)) { ShowMsg($"⚠  Folder not found: {f}", error: true); return; }
+                if (!Directory.Exists(f)) { ShowMsg($"Folder not found: {f}", error: true); FolderBox.Focus(); return; }
             }
-            if (string.IsNullOrWhiteSpace(term))     { ShowMsg("⚠  Please enter a search keyword.", error: true); return; }
+            if (string.IsNullOrWhiteSpace(term)) { ShowMsg("Please enter a search keyword.", error: true); SearchBox.Focus(); return; }
 
             HideMsg();
             _matches.Clear();
@@ -136,7 +196,7 @@ namespace ImgSeek
                     {
                         _matches.Add(p.MatchPath);
                     }
-                    MatchStats.Text = $"✦ {_matches.Count} match{(_matches.Count == 1 ? "" : "es")}";
+                    MatchStats.Text = $"{_matches.Count} match{(_matches.Count == 1 ? "" : "es")}";
                 }
             }));
 
@@ -154,7 +214,7 @@ namespace ImgSeek
 
                 ProgressBar.Value  = 100;
                 ProgressPct.Text   = "100%";
-                ProgressFile.Text  = "✓ Scan complete";
+                ProgressFile.Text  = "Scan complete";
                 ProgressStats.Text = $"Finished — {folder}";
 
                 // Render the results grouped by keyword
@@ -167,18 +227,18 @@ namespace ImgSeek
 
                 if (totalMatches == 0)
                 {
-                    ShowMsg($"ℹ  No images found containing \"{term}\".", error: false);
-                    EmptyIcon.Text     = "🔎";
-                    EmptyMsg.Text      = $"No matches for \"{term}\" — try a different keyword or folder.";
+                    ShowMsg($"No images found containing \"{term}\".", error: false);
+                    EmptyTitle.Text = $"No matches for \"{term}\"";
+                    EmptyMsg.Text   = "Try a different keyword, disable Match Case, or scan another folder.";
                     EmptyState.Visibility    = Visibility.Visible;
                     ResultsScroll.Visibility = Visibility.Collapsed;
                 }
                 else
                 {
                     FooterBar.Visibility = Visibility.Visible;
-                    FooterCount.Text = $"{totalMatches} image{(totalMatches == 1 ? "" : "s")} found";
+                    FooterCount.Text = $"{totalMatches} match{(totalMatches == 1 ? "" : "es")}";
 
-                    // Build flat de-duplicated list for copy/export operations
+                    // Build flat de-duplicated list for copy/export/preview operations
                     _matches.Clear();
                     foreach (var kvp in results)
                     {
@@ -194,47 +254,43 @@ namespace ImgSeek
                     {
                         if (kvp.Value.Count == 0) continue; // Skip keywords with zero matches
 
-                        // Section container
                         var sectionPanel = new StackPanel { Margin = new Thickness(0, 0, 0, 24) };
-                        
-                        // Header grid
-                        var headerGrid = new Grid { Margin = new Thickness(7, 0, 7, 10) };
+
+                        var headerGrid = new Grid { Margin = new Thickness(8, 0, 8, 10) };
                         headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                         headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                        
+
                         var headerText = new TextBlock
                         {
-                            Text = $"🔑  Keyword: {kvp.Key}",
-                            Foreground = new SolidColorBrush(Color.FromRgb(0xA8, 0x55, 0xF7)), // purple accent
+                            Text = $"Keyword: {kvp.Key}",
+                            Foreground = new SolidColorBrush(Color.FromRgb(0xC0, 0x84, 0xFC)),
                             FontSize = 14,
-                            FontWeight = FontWeights.Bold,
+                            FontWeight = FontWeights.SemiBold,
                             VerticalAlignment = VerticalAlignment.Center
                         };
-                        
+
                         var countText = new TextBlock
                         {
                             Text = $"{kvp.Value.Count} match{(kvp.Value.Count == 1 ? "" : "es")}",
-                            Foreground = new SolidColorBrush(Color.FromRgb(0x47, 0x55, 0x69)), // muted gray
+                            Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8)),
                             FontSize = 12,
                             FontWeight = FontWeights.SemiBold,
                             VerticalAlignment = VerticalAlignment.Center
                         };
                         System.Windows.Documents.Typography.SetNumeralAlignment(countText, System.Windows.FontNumeralAlignment.Tabular);
-                        
+
                         Grid.SetColumn(headerText, 0);
                         Grid.SetColumn(countText, 1);
                         headerGrid.Children.Add(headerText);
                         headerGrid.Children.Add(countText);
-                        
                         sectionPanel.Children.Add(headerGrid);
 
-                        // WrapPanel for the cards in this group
                         var wrap = new WrapPanel { Orientation = Orientation.Horizontal };
                         foreach (var path in kvp.Value)
                         {
                             AddImageCardToWrap(path, wrap);
                         }
-                        
+
                         sectionPanel.Children.Add(wrap);
                         ResultsStack.Children.Add(sectionPanel);
                     }
@@ -243,15 +299,21 @@ namespace ImgSeek
             catch (OperationCanceledException)
             {
                 ProgressFile.Text = "Cancelled by user.";
-                ShowMsg("ℹ  Scan cancelled.", error: false);
+                ShowMsg("Scan cancelled.", error: false);
                 if (_matches.Count > 0) FooterBar.Visibility = Visibility.Visible;
-                else { EmptyState.Visibility = Visibility.Visible; ResultsScroll.Visibility = Visibility.Collapsed; }
+                else
+                {
+                    EmptyTitle.Text = "Scan cancelled";
+                    EmptyMsg.Text   = "Adjust your keywords or folder and run Scan again.";
+                    EmptyState.Visibility = Visibility.Visible;
+                    ResultsScroll.Visibility = Visibility.Collapsed;
+                }
             }
             catch (Exception ex)
             {
-                ShowMsg($"✕  Error: {ex.Message}", error: true);
-                EmptyIcon.Text     = "⚠";
-                EmptyMsg.Text      = "Scan failed. Check the folder path and try again.";
+                ShowMsg($"Error: {ex.Message}", error: true);
+                EmptyTitle.Text = "Scan failed";
+                EmptyMsg.Text   = "Check the folder path and permissions, then try again.";
                 EmptyState.Visibility    = Visibility.Visible;
                 ResultsScroll.Visibility = Visibility.Collapsed;
             }
@@ -282,161 +344,185 @@ namespace ImgSeek
         // ── Image card ───────────────────────────────────────────────────────────
         private void AddImageCardToWrap(string path, WrapPanel parentPanel)
         {
+            var normalBorder = new SolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
+            var hoverBorder  = new SolidColorBrush(Color.FromRgb(0x8B, 0x5C, 0xF6));
+            var focusBorder  = new SolidColorBrush(Color.FromRgb(0xC0, 0x84, 0xFC));
+
             var card = new Border
             {
-                Width = 205, Margin = new Thickness(7),
+                Width = 212,
+                Margin = new Thickness(7),
                 CornerRadius = new CornerRadius(12),
-                Background = new SolidColorBrush(Color.FromArgb(0xD0, 0x0A, 0x10, 0x20)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(0x15, 0xFF, 0xFF, 0xFF)),
+                Background = new SolidColorBrush(Color.FromRgb(0x0F, 0x17, 0x2A)),
+                BorderBrush = normalBorder,
                 BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand,
                 ClipToBounds = true,
+                Focusable = true,
+                FocusVisualStyle = null,
                 Opacity = 0,
                 RenderTransformOrigin = new Point(0.5, 0.5)
             };
+            AutomationProperties.SetName(card, $"Preview {Path.GetFileName(path)}");
 
-            // Setup composite transforms for entry and hover scaling
             var tt = new TranslateTransform();
-            var st = new ScaleTransform();
-            var tg = new TransformGroup();
-            tg.Children.Add(st);
-            tg.Children.Add(tt);
-            card.RenderTransform = tg;
+            card.RenderTransform = tt;
 
-            // Fade-in entry animation
-            var fadeIn = new DoubleAnimation(0, 1, new Duration(TimeSpan.FromMilliseconds(300))) { EasingFunction = new CubicEase() };
-            var slideIn = new DoubleAnimation(15, 0, new Duration(TimeSpan.FromMilliseconds(300))) { EasingFunction = new CubicEase() };
+            var fadeIn = new DoubleAnimation(0, 1, new Duration(TimeSpan.FromMilliseconds(220))) { EasingFunction = new CubicEase() };
+            var slideIn = new DoubleAnimation(10, 0, new Duration(TimeSpan.FromMilliseconds(220))) { EasingFunction = new CubicEase() };
             card.BeginAnimation(UIElement.OpacityProperty, fadeIn);
             tt.BeginAnimation(TranslateTransform.YProperty, slideIn);
-
-            // Hover glow and scale transitions
-            var normalBorder = new SolidColorBrush(Color.FromArgb(0x15, 0xFF, 0xFF, 0xFF));
-            var hoverBorder  = new SolidColorBrush(Color.FromArgb(0x5E, 0x8B, 0x5C, 0xF6));
-            
-            card.MouseEnter += (_, _) =>
-            {
-                card.BorderBrush = hoverBorder;
-                st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.03, new Duration(TimeSpan.FromMilliseconds(150))) { EasingFunction = new QuadraticEase() });
-                st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.03, new Duration(TimeSpan.FromMilliseconds(150))) { EasingFunction = new QuadraticEase() });
-            };
-            card.MouseLeave += (_, _) =>
-            {
-                card.BorderBrush = normalBorder;
-                st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, new Duration(TimeSpan.FromMilliseconds(150))) { EasingFunction = new QuadraticEase() });
-                st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, new Duration(TimeSpan.FromMilliseconds(150))) { EasingFunction = new QuadraticEase() });
-            };
 
             var sp = new StackPanel();
 
             // Thumbnail
-            var img = new Image { Height = 168, Stretch = Stretch.UniformToFill };
+            var img = new Image { Height = 160, Stretch = Stretch.UniformToFill };
             try
             {
                 var bmp = new BitmapImage();
                 bmp.BeginInit();
                 bmp.UriSource = new Uri(path);
-                bmp.DecodePixelWidth = 210;
+                bmp.DecodePixelWidth = 220;
                 bmp.CacheOption = BitmapCacheOption.OnLoad;
                 bmp.EndInit();
                 img.Source = bmp;
             }
             catch { /* placeholder on failure */ }
 
-            img.MouseLeftButtonUp += (_, _) => OpenFile(path);
-
-            // Overlay: open icon on hover
+            // Hover overlay
             var overlay = new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(0xAA, 0x05, 0x08, 0x11)),
-                Opacity = 0, IsHitTestVisible = false
+                Background = new SolidColorBrush(Color.FromArgb(0x99, 0x07, 0x0B, 0x14)),
+                Opacity = 0,
+                IsHitTestVisible = false
             };
-            var openIcon = new TextBlock
+            var previewPill = new Border
             {
-                Text = "🔗  Open", Foreground = Brushes.White,
-                FontSize = 13, FontWeight = FontWeights.SemiBold,
+                Background = new SolidColorBrush(Color.FromRgb(0x8B, 0x5C, 0xF6)),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(10, 5, 10, 5),
                 HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment   = VerticalAlignment.Center
+                VerticalAlignment   = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = "Quick Preview",
+                    Foreground = Brushes.White,
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.SemiBold
+                }
             };
-            overlay.Child = openIcon;
+            overlay.Child = previewPill;
 
-            var imgGrid = new Grid { Height = 168 };
+            var imgGrid = new Grid { Height = 160, Background = new SolidColorBrush(Color.FromRgb(0x07, 0x0B, 0x14)) };
             imgGrid.Children.Add(img);
             imgGrid.Children.Add(overlay);
-            imgGrid.MouseEnter += (_, _) => overlay.Opacity = 1;
-            imgGrid.MouseLeave += (_, _) => overlay.Opacity = 0;
-            imgGrid.Cursor = Cursors.Hand;
-            imgGrid.MouseLeftButtonUp += (_, _) => OpenFile(path);
             sp.Children.Add(imgGrid);
+
+            card.MouseEnter += (_, _) =>
+            {
+                if (!card.IsKeyboardFocused) card.BorderBrush = hoverBorder;
+                overlay.Opacity = 1;
+            };
+            card.MouseLeave += (_, _) =>
+            {
+                card.BorderBrush = card.IsKeyboardFocused ? focusBorder : normalBorder;
+                overlay.Opacity = 0;
+            };
+            card.GotKeyboardFocus += (_, _) =>
+            {
+                card.BorderBrush = focusBorder;
+                card.BorderThickness = new Thickness(2);
+            };
+            card.LostKeyboardFocus += (_, _) =>
+            {
+                card.BorderBrush = normalBorder;
+                card.BorderThickness = new Thickness(1);
+            };
+            card.MouseLeftButtonUp += (_, _) => OpenPreview(path);
+            card.KeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Enter || e.Key == Key.Space)
+                {
+                    OpenPreview(path);
+                    e.Handled = true;
+                }
+            };
 
             // Footer
             var foot = new DockPanel { Margin = new Thickness(10, 8, 10, 10) };
-            
-            // 1. Copy Button (docked to Right)
+
             var copyBtn = new Button
             {
-                Content = "Copy", FontSize = 10, FontWeight = FontWeights.SemiBold,
-                Padding = new Thickness(8, 4, 8, 4),
-                Background = new SolidColorBrush(Color.FromArgb(0xFF, 0x1E, 0x29, 0x3B)),
-                Foreground = new SolidColorBrush(Color.FromRgb(0xD8, 0xB4, 0xFE)),
-                BorderThickness = new Thickness(0), Cursor = Cursors.Hand
+                Content = "Copy",
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                Padding = new Thickness(10, 4, 10, 4),
+                Background = new SolidColorBrush(Color.FromRgb(0x1E, 0x29, 0x3B)),
+                Foreground = new SolidColorBrush(Color.FromRgb(0xE2, 0xE8, 0xF0)),
+                BorderThickness = new Thickness(0),
+                Cursor = Cursors.Hand,
+                ToolTip = "Copy full file path"
             };
-            
-            var copyNormalBg = new SolidColorBrush(Color.FromArgb(0xFF, 0x1E, 0x29, 0x3B));
-            var copyHoverBg  = new SolidColorBrush(Color.FromArgb(0xFF, 0x33, 0x41, 0x55));
+            AutomationProperties.SetName(copyBtn, $"Copy path for {Path.GetFileName(path)}");
+
+            // Apply rounded template to card copy button
+            var btnBorderFactory = new FrameworkElementFactory(typeof(Border));
+            btnBorderFactory.Name = "Bd";
+            btnBorderFactory.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Button.BackgroundProperty));
+            btnBorderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
+            btnBorderFactory.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Button.PaddingProperty));
+            var contentFactory = new FrameworkElementFactory(typeof(ContentPresenter));
+            contentFactory.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            contentFactory.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            btnBorderFactory.AppendChild(contentFactory);
+            copyBtn.Template = new ControlTemplate(typeof(Button)) { VisualTree = btnBorderFactory };
+
+            var copyNormalBg = new SolidColorBrush(Color.FromRgb(0x1E, 0x29, 0x3B));
+            var copyHoverBg  = new SolidColorBrush(Color.FromRgb(0x33, 0x41, 0x55));
             copyBtn.MouseEnter += (_, _) => copyBtn.Background = copyHoverBg;
             copyBtn.MouseLeave += (_, _) => copyBtn.Background = copyNormalBg;
-            copyBtn.Click += (_, _) => { Clipboard.SetText(path); ShowMsg("✓ Path copied to clipboard!", error: false); };
+            copyBtn.Click += (_, e) =>
+            {
+                e.Handled = true;
+                Clipboard.SetText(path);
+                ShowMsg($"Copied path: {Path.GetFileName(path)}", error: false);
+            };
 
-            // 2. Extension Badge (docked to Right)
+            // Neutral extension badge (coherent monochrome slate)
             string ext = Path.GetExtension(path).TrimStart('.').ToUpper();
             if (string.IsNullOrEmpty(ext)) ext = "IMG";
-            
-            Color badgeBgColor = ext switch
-            {
-                "PNG" => Color.FromArgb(0x28, 0x8B, 0x5C, 0xF6),
-                "JPG" or "JPEG" => Color.FromArgb(0x28, 0x10, 0xB9, 0x81),
-                "WEBP" => Color.FromArgb(0x28, 0xF5, 0x9E, 0x0B),
-                _ => Color.FromArgb(0x28, 0x8B, 0x5C, 0xF6)
-            };
-            Color badgeFgColor = ext switch
-            {
-                "PNG" => Color.FromRgb(0xC0, 0x84, 0xFC),
-                "JPG" or "JPEG" => Color.FromRgb(0x34, 0xD3, 0x99),
-                "WEBP" => Color.FromRgb(0xFB, 0xBF, 0x24),
-                _ => Color.FromRgb(0xA7, 0x8B, 0xFA)
-            };
 
             var extBadge = new Border
             {
                 CornerRadius = new CornerRadius(5),
                 Padding = new Thickness(6, 2, 6, 2),
-                Background = new SolidColorBrush(badgeBgColor),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(0x18, badgeFgColor.R, badgeFgColor.G, badgeFgColor.B)),
+                Background = new SolidColorBrush(Color.FromRgb(0x1E, 0x29, 0x3B)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF)),
                 BorderThickness = new Thickness(1),
-                Margin = new Thickness(0, 0, 8, 0),
-                VerticalAlignment = VerticalAlignment.Center
+                Margin = new Thickness(0, 0, 6, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = ext,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8)),
+                    FontSize = 9.5,
+                    FontWeight = FontWeights.Bold
+                }
             };
-            var extText = new TextBlock
-            {
-                Text = ext,
-                Foreground = new SolidColorBrush(badgeFgColor),
-                FontSize = 9,
-                FontWeight = FontWeights.Bold
-            };
-            extBadge.Child = extText;
 
-            // 3. File Name Text (takes remaining space)
             var fname = new TextBlock
             {
                 Text = Path.GetFileName(path),
-                Foreground = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B)),
-                FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis,
-                VerticalAlignment = VerticalAlignment.Center, ToolTip = path
+                Foreground = new SolidColorBrush(Color.FromRgb(0xE2, 0xE8, 0xF0)),
+                FontSize = 12,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = path
             };
 
             DockPanel.SetDock(copyBtn, Dock.Right);
             DockPanel.SetDock(extBadge, Dock.Right);
-            
+
             foot.Children.Add(copyBtn);
             foot.Children.Add(extBadge);
             foot.Children.Add(fname);
@@ -444,6 +530,83 @@ namespace ImgSeek
 
             card.Child = sp;
             parentPanel.Children.Add(card);
+        }
+
+        // ── In-App Preview Lightbox ──────────────────────────────────────────────
+        private void OpenPreview(string path)
+        {
+            _previewIndex = _matches.IndexOf(path);
+            if (_previewIndex < 0 && _matches.Count > 0) _previewIndex = 0;
+            LoadPreviewAtCurrentIndex(path);
+            PreviewOverlay.Visibility = Visibility.Visible;
+        }
+
+        private void LoadPreviewAtCurrentIndex(string? fallbackPath = null)
+        {
+            string? path = (_previewIndex >= 0 && _previewIndex < _matches.Count)
+                ? _matches[_previewIndex]
+                : fallbackPath;
+            if (string.IsNullOrEmpty(path)) return;
+
+            PreviewTitle.Text = Path.GetFileName(path);
+            PreviewPath.Text  = path;
+
+            try
+            {
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.UriSource = new Uri(path);
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.EndInit();
+                PreviewImage.Source = bmp;
+            }
+            catch
+            {
+                PreviewImage.Source = null;
+            }
+
+            bool hasNav = _matches.Count > 1;
+            PreviewPrevBtn.IsEnabled = hasNav;
+            PreviewNextBtn.IsEnabled = hasNav;
+            PreviewCounter.Text = _matches.Count > 0
+                ? $"{_previewIndex + 1} / {_matches.Count}"
+                : "";
+        }
+
+        private void NavigatePreview(int delta)
+        {
+            if (_matches.Count == 0) return;
+            _previewIndex = (_previewIndex + delta + _matches.Count) % _matches.Count;
+            LoadPreviewAtCurrentIndex();
+        }
+
+        private void ClosePreview()
+        {
+            PreviewOverlay.Visibility = Visibility.Collapsed;
+            PreviewImage.Source = null;
+        }
+
+        private void ClosePreview_Click(object sender, RoutedEventArgs e) => ClosePreview();
+        private void PreviewPrev_Click(object sender, RoutedEventArgs e) => NavigatePreview(-1);
+        private void PreviewNext_Click(object sender, RoutedEventArgs e) => NavigatePreview(1);
+        private void PreviewBackdrop_MouseDown(object sender, MouseButtonEventArgs e) => ClosePreview();
+        private void PreviewModal_MouseDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
+
+        private void PreviewCopyPath_Click(object sender, RoutedEventArgs e)
+        {
+            if (!string.IsNullOrEmpty(PreviewPath.Text))
+            {
+                Clipboard.SetText(PreviewPath.Text);
+                ShowMsg($"Copied path: {Path.GetFileName(PreviewPath.Text)}", error: false);
+            }
+        }
+
+        private void PreviewOpenExternal_Click(object sender, RoutedEventArgs e)
+        {
+            if (!string.IsNullOrEmpty(PreviewPath.Text))
+            {
+                OpenFile(PreviewPath.Text);
+            }
         }
 
         // reze ma queen 🥀
@@ -458,7 +621,7 @@ namespace ImgSeek
         {
             if (_matches.Count == 0) return;
             Clipboard.SetText(string.Join(Environment.NewLine, _matches));
-            ShowMsg($"✓ Copied {_matches.Count} path(s) to clipboard.", error: false);
+            ShowMsg($"Copied {_matches.Count} path(s) to clipboard.", error: false);
         }
 
         private void CopyPhotos_Click(object sender, RoutedEventArgs e)
@@ -476,8 +639,8 @@ namespace ImgSeek
                 catch { failed++; }
             }
             ShowMsg(failed == 0
-                ? $"✓ Copied {copied} photo(s) to: {dest}"
-                : $"⚠  Copied {copied}, failed to copy {failed}.", error: failed > 0);
+                ? $"Copied {copied} photo(s) to {dest}"
+                : $"Copied {copied}, failed to copy {failed}.", error: failed > 0);
         }
 
         private async void OpenGallery_Click(object sender, RoutedEventArgs e)
@@ -494,17 +657,26 @@ namespace ImgSeek
                 await File.WriteAllTextAsync(batPath,  OcrScannerCore.BuildCopyBat(_matches, _activeTerm),       Encoding.UTF8);
 
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = htmlPath, UseShellExecute = true });
-                ShowMsg("✓ HTML gallery opened in browser!", error: false);
+                ShowMsg("HTML gallery opened in browser.", error: false);
             }
-            catch (Exception ex) { ShowMsg($"✕  Gallery error: {ex.Message}", error: true); }
+            catch (Exception ex) { ShowMsg($"Gallery error: {ex.Message}", error: true); }
         }
 
         // ── Drag & Drop ──────────────────────────────────────────────────────────
+        private void MainWindow_DragEnter(object sender, DragEventArgs e)
+        {
+            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            {
+                DropOverlay.Visibility = Visibility.Visible;
+            }
+        }
+
         private void MainWindow_DragOver(object sender, DragEventArgs e)
         {
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
             {
                 e.Effects = DragDropEffects.Copy;
+                DropOverlay.Visibility = Visibility.Visible;
             }
             else
             {
@@ -513,8 +685,14 @@ namespace ImgSeek
             e.Handled = true;
         }
 
+        private void MainWindow_DragLeave(object sender, DragEventArgs e)
+        {
+            DropOverlay.Visibility = Visibility.Collapsed;
+        }
+
         private void MainWindow_Drop(object sender, DragEventArgs e)
         {
+            DropOverlay.Visibility = Visibility.Collapsed;
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
             {
                 string[] files = (string[])e.Data.GetData(DataFormats.FileDrop);
@@ -548,7 +726,7 @@ namespace ImgSeek
                     {
                         FolderBox.Text = FolderBox.Text.TrimEnd(';') + ";" + joined;
                     }
-                    ShowMsg($"📁 Loaded {validFolders.Count} folder(s) via drag & drop.", error: false);
+                    ShowMsg($"Added {validFolders.Count} folder(s) via drag & drop.", error: false);
                 }
             }
         }
@@ -599,11 +777,11 @@ namespace ImgSeek
                         File.WriteAllText(dlg.FileName, sb.ToString(), Encoding.UTF8);
                     }
 
-                    ShowMsg($"✓ Exported {_matches.Count} matches to: {Path.GetFileName(dlg.FileName)}", error: false);
+                    ShowMsg($"Exported {_matches.Count} matches to {Path.GetFileName(dlg.FileName)}", error: false);
                 }
                 catch (Exception ex)
                 {
-                    ShowMsg($"✕ Export error: {ex.Message}", error: true);
+                    ShowMsg($"Export error: {ex.Message}", error: true);
                 }
             }
         }
@@ -611,16 +789,26 @@ namespace ImgSeek
         // reze ma queen 🥀
         private void ShowMsg(string msg, bool error)
         {
+            _msgTimer.Stop();
             MsgText.Text      = msg;
             MsgBar.Background = error
-                ? new SolidColorBrush(Color.FromRgb(0x3B, 0x08, 0x08))
-                : new SolidColorBrush(Color.FromRgb(0x06, 0x24, 0x18));
+                ? new SolidColorBrush(Color.FromRgb(0x45, 0x0A, 0x0A))
+                : new SolidColorBrush(Color.FromRgb(0x06, 0x4E, 0x3B));
             MsgText.Foreground = error
-                ? new SolidColorBrush(Color.FromRgb(0xFB, 0xB6, 0xBE))
-                : new SolidColorBrush(Color.FromRgb(0x86, 0xEF, 0xAC));
+                ? new SolidColorBrush(Color.FromRgb(0xFE, 0xCA, 0xCA))
+                : new SolidColorBrush(Color.FromRgb(0xA7, 0xF3, 0xD0));
             MsgBar.Visibility = Visibility.Visible;
+
+            if (!error)
+            {
+                _msgTimer.Start();
+            }
         }
-        private void HideMsg() => MsgBar.Visibility = Visibility.Collapsed;
+        private void HideMsg()
+        {
+            _msgTimer.Stop();
+            MsgBar.Visibility = Visibility.Collapsed;
+        }
         private void DismissMsg_Click(object sender, RoutedEventArgs e) => HideMsg();
     }
 }
