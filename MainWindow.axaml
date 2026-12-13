@@ -1,0 +1,412 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="ImgSeek.MainWindow"
+        Title="ImgSeek" Height="820" Width="1120"
+        MinHeight="640" MinWidth="880"
+        Background="#070B14"
+        WindowStartupLocation="CenterScreen"
+        DragDrop.AllowDrop="True">
+
+    <Window.Resources>
+        <SolidColorBrush x:Key="BgCanvas" Color="#070B14"/>
+        <SolidColorBrush x:Key="BgSurface" Color="#111827"/>
+        <SolidColorBrush x:Key="BgSurfaceHover" Color="#1E293B"/>
+        <SolidColorBrush x:Key="BgCard" Color="#0F172A"/>
+        <SolidColorBrush x:Key="BorderSubtle" Color="#FFFFFF1A"/>
+        <SolidColorBrush x:Key="BorderFocus" Color="#C084FC"/>
+        <SolidColorBrush x:Key="AccentBrush" Color="#8B5CF6"/>
+        <SolidColorBrush x:Key="AccentHoverBrush" Color="#7C3AED"/>
+        <SolidColorBrush x:Key="TextPrimary" Color="#F8FAFC"/>
+        <SolidColorBrush x:Key="TextSecondary" Color="#94A3B8"/>
+        <SolidColorBrush x:Key="TextPlaceholder" Color="#78869B"/>
+
+        <!-- Crisp Vector Icon Geometries -->
+        <StreamGeometry x:Key="IconSearch">M21,21 L16.65,16.65 M19,11 A8,8 0 1,1 3,11 A8,8 0 1,1 19,11 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconFolder">M22,19 A2,2 0 0,1 20,21 L4,21 A2,2 0 0,1 2,19 L2,5 A2,2 0 0,1 4,3 L9,3 L11,6 L20,6 A2,2 0 0,1 22,8 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconBolt">M13,2 L3,14 L12,14 L11,22 L21,10 L12,10 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconClose">M18,6 L6,18 M6,6 L18,18</StreamGeometry>
+        <StreamGeometry x:Key="IconCopy">M9,9 H20 V20 H9 Z M5,15 H4 A2,2 0 0,1 2,13 V4 A2,2 0 0,1 4,2 H13 A2,2 0 0,1 15,4 V5</StreamGeometry>
+        <StreamGeometry x:Key="IconExternal">M18,13 V19 A2,2 0 0,1 16,21 H5 A2,2 0 0,1 3,19 V8 A2,2 0 0,1 5,6 H11 M15,3 H21 V9 M10,14 L21,3</StreamGeometry>
+        <StreamGeometry x:Key="IconExport">M21,15 V19 A2,2 0 0,1 19,21 H5 A2,2 0 0,1 3,19 V15 M7,10 L12,15 L17,10 M12,15 V3</StreamGeometry>
+        <StreamGeometry x:Key="IconGlobe">M12,2 A10,10 0 1,0 12,22 A10,10 0 1,0 12,2 Z M2,12 H22 M12,2 A15.3,15.3 0 0,1 16,12 A15.3,15.3 0 0,1 12,22 A15.3,15.3 0 0,1 8,12 A15.3,15.3 0 0,1 12,2 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconChevronLeft">M15,18 L9,12 L15,6</StreamGeometry>
+        <StreamGeometry x:Key="IconChevronRight">M9,18 L15,12 L9,6</StreamGeometry>
+    </Window.Resources>
+
+    <Window.Styles>
+        <Style Selector="Button.BtnBase">
+            <Setter Property="Background" Value="{StaticResource BgSurface}"/>
+            <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BorderSubtle}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="Padding" Value="16,0"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style Selector="Button.BtnBase:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{StaticResource BgSurfaceHover}"/>
+            <Setter Property="BorderBrush" Value="#FFFFFF33"/>
+        </Style>
+        <Style Selector="Button.BtnBase:focus-visible">
+            <Setter Property="BorderBrush" Value="{StaticResource BorderFocus}"/>
+            <Setter Property="BorderThickness" Value="2"/>
+        </Style>
+        <Style Selector="Button.BtnBase:disabled">
+            <Setter Property="Opacity" Value="0.38"/>
+        </Style>
+
+        <Style Selector="Button.BtnPrimary">
+            <Setter Property="Background" Value="{StaticResource AccentBrush}"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="Padding" Value="18,0"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style Selector="Button.BtnPrimary:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{StaticResource AccentHoverBrush}"/>
+        </Style>
+        <Style Selector="Button.BtnPrimary:focus-visible">
+            <Setter Property="BorderBrush" Value="{StaticResource BorderFocus}"/>
+            <Setter Property="BorderThickness" Value="2"/>
+        </Style>
+        <Style Selector="Button.BtnPrimary:disabled">
+            <Setter Property="Opacity" Value="0.38"/>
+        </Style>
+
+        <Style Selector="Button.BtnDanger">
+            <Setter Property="Background" Value="#2A1215"/>
+            <Setter Property="Foreground" Value="#FCA5A5"/>
+            <Setter Property="BorderBrush" Value="#7F1D1D"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="Padding" Value="14,0"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style Selector="Button.BtnDanger:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#450A0A"/>
+            <Setter Property="BorderBrush" Value="#EF4444"/>
+        </Style>
+        <Style Selector="Button.BtnDanger:disabled">
+            <Setter Property="Opacity" Value="0.35"/>
+        </Style>
+
+        <Style Selector="Button.InlineClearBtn">
+            <Setter Property="Width" Value="26"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style Selector="Button.InlineClearBtn:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#FFFFFF1A"/>
+        </Style>
+
+        <Style Selector="TextBox.InputBox">
+            <Setter Property="Background" Value="{StaticResource BgSurface}"/>
+            <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BorderSubtle}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="Padding" Value="36,0,34,0"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="TextBox.InputBox:focus /template/ Border#PART_BorderElement">
+            <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+            <Setter Property="BorderThickness" Value="1.5"/>
+            <Setter Property="Background" Value="#161D2F"/>
+        </Style>
+
+        <Style Selector="CheckBox.SleekCheck">
+            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Margin" Value="0,0,20,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+    </Window.Styles>
+
+    <Grid Background="{StaticResource BgCanvas}" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
+        <!-- ══════════════════ HEADER ══════════════════ -->
+        <Border Grid.Row="0" Padding="28,18,28,16" BorderBrush="#FFFFFF10" BorderThickness="0,0,0,1" Background="#0A0F1C">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Spacing="12">
+                    <Border Width="34" Height="34" CornerRadius="8" Background="#8B5CF622" BorderBrush="#8B5CF655" BorderThickness="1">
+                        <Path Data="{StaticResource IconSearch}" Stroke="#C084FC" StrokeThickness="2"
+                              Width="18" Height="18" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <TextBlock Text="ImgSeek" FontSize="20" FontWeight="Bold" Foreground="{StaticResource TextPrimary}"/>
+                            <TextBlock Text="· Offline OCR Search" FontSize="15" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Bottom" Margin="0,0,0,2"/>
+                        </StackPanel>
+                        <TextBlock Text="Search local folders for text inside images (Ctrl+F to search, Esc to cancel)"
+                                   Foreground="{StaticResource TextSecondary}" FontSize="12" Margin="0,2,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <Border DockPanel.Dock="Right" VerticalAlignment="Center" HorizontalAlignment="Right"
+                        Background="{StaticResource BgSurface}" CornerRadius="6" Padding="10,5"
+                        BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1">
+                    <TextBlock Text="v3.0.0 · Cross-Platform" Foreground="{StaticResource TextSecondary}" FontSize="11.5" FontWeight="SemiBold"/>
+                </Border>
+            </DockPanel>
+        </Border>
+
+        <!-- ══════════════════ SEARCH BAR ══════════════════ -->
+        <Border Grid.Row="1" Background="#090E1A" Padding="28,16" BorderBrush="#FFFFFF10" BorderThickness="0,0,0,1">
+            <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="*,8,Auto,16,260,10,Auto,8,Auto">
+                    <!-- Folder path -->
+                    <Grid Grid.Column="0">
+                        <TextBox x:Name="FolderBox" Classes="InputBox"
+                                 Watermark="Folder path(s) separated by ; or drop folders here…"
+                                 AutomationProperties.Name="Folder path to scan"
+                                 ToolTip.Tip="Enter one or more folder paths separated by semicolons, or drag &amp; drop folders anywhere"/>
+                        <Path Data="{StaticResource IconFolder}" Stroke="{StaticResource TextSecondary}" StrokeThickness="1.8"
+                              Width="15" Height="15" Stretch="Uniform" IsHitTestVisible="False"
+                              HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                        <Button x:Name="ClearFolderBtn" Classes="InlineClearBtn"
+                                HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0"
+                                IsVisible="False" Click="ClearFolder_Click"
+                                AutomationProperties.Name="Clear folder path" ToolTip.Tip="Clear folder path">
+                            <Path Data="{StaticResource IconClose}" Stroke="#94A3B8" StrokeThickness="2" Width="11" Height="11" Stretch="Uniform"/>
+                        </Button>
+                    </Grid>
+
+                    <Button Grid.Column="2" Classes="BtnBase" Click="Browse_Click"
+                            AutomationProperties.Name="Browse for folder" ToolTip.Tip="Browse folder (Ctrl+O)">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <Path Data="{StaticResource IconFolder}" Stroke="{StaticResource TextSecondary}" StrokeThickness="1.8" Width="14" Height="14" Stretch="Uniform"/>
+                            <TextBlock Text="Browse" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Search term -->
+                    <Grid Grid.Column="4">
+                        <TextBox x:Name="SearchBox" Classes="InputBox"
+                                 Watermark="Keywords (a &amp; b; c)…"
+                                 KeyDown="SearchBox_KeyDown"
+                                 AutomationProperties.Name="Search keywords"
+                                 ToolTip.Tip="Use ; or , for OR, and &amp; for AND within the same image (e.g. Aadi &amp; Nyte; Reze)"/>
+                        <Path Data="{StaticResource IconSearch}" Stroke="{StaticResource TextSecondary}" StrokeThickness="1.8"
+                              Width="14" Height="14" Stretch="Uniform" IsHitTestVisible="False"
+                              HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                        <Button x:Name="ClearSearchBtn" Classes="InlineClearBtn"
+                                HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0"
+                                IsVisible="False" Click="ClearSearch_Click"
+                                AutomationProperties.Name="Clear search keywords" ToolTip.Tip="Clear keywords">
+                            <Path Data="{StaticResource IconClose}" Stroke="#94A3B8" StrokeThickness="2" Width="11" Height="11" Stretch="Uniform"/>
+                        </Button>
+                    </Grid>
+
+                    <!-- Scan -->
+                    <Button x:Name="ScanBtn" Grid.Column="6" Classes="BtnPrimary"
+                            Click="Scan_Click" Padding="20,0" AutomationProperties.Name="Start OCR Scan">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <Path Data="{StaticResource IconBolt}" Stroke="White" StrokeThickness="2" Width="14" Height="14" Stretch="Uniform"/>
+                            <TextBlock Text="Scan" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Cancel -->
+                    <Button x:Name="CancelBtn" Grid.Column="8" Classes="BtnDanger"
+                            IsEnabled="False" Click="Cancel_Click"
+                            AutomationProperties.Name="Cancel OCR Scan" ToolTip.Tip="Cancel scan (Esc)">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Path Data="{StaticResource IconClose}" Stroke="#FCA5A5" StrokeThickness="2" Width="12" Height="12" Stretch="Uniform"/>
+                            <TextBlock Text="Cancel" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                </Grid>
+
+                <!-- Options Row -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <CheckBox x:Name="CaseSensitiveCheck" Content="Match Case" Classes="SleekCheck"/>
+                    <CheckBox x:Name="RegexCheck" Content="Use Regex" Classes="SleekCheck"/>
+                    <CheckBox x:Name="MatchAllCheck" Content="Match All Keywords (AND)" Classes="SleekCheck"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- ══════════════════ PROGRESS STRIP ══════════════════ -->
+        <Border x:Name="ProgressPanel" Grid.Row="2" Background="#0A101E"
+                Padding="28,12" IsVisible="False"
+                BorderBrush="#FFFFFF10" BorderThickness="0,0,0,1">
+            <StackPanel Spacing="6">
+                <DockPanel>
+                    <TextBlock x:Name="ProgressPct" DockPanel.Dock="Right"
+                               Foreground="#C084FC" FontWeight="Bold" FontSize="13" Margin="12,0,0,0" Text="0%"/>
+                    <TextBlock x:Name="ProgressStats" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Text="Initializing…"/>
+                </DockPanel>
+                <ProgressBar x:Name="ScanProgressBar" Height="6" Minimum="0" Maximum="100" Value="0"
+                             Foreground="{StaticResource AccentBrush}" Background="#1E293B"/>
+                <DockPanel>
+                    <TextBlock x:Name="MatchStats" DockPanel.Dock="Right"
+                               Foreground="#C084FC" FontSize="12" FontWeight="SemiBold" Margin="12,0,0,0"/>
+                    <TextBlock x:Name="ProgressFile" Foreground="{StaticResource TextSecondary}" FontSize="12"
+                               TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- ══════════════════ MESSAGE BAR ══════════════════ -->
+        <Border x:Name="MsgBar" Grid.Row="3" Padding="28,10" IsVisible="False" BorderBrush="#FFFFFF12" BorderThickness="0,0,0,1">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Click="DismissMsg_Click" Classes="InlineClearBtn"
+                        AutomationProperties.Name="Dismiss message" ToolTip.Tip="Dismiss (Esc)">
+                    <Path Data="{StaticResource IconClose}" Stroke="#CBD5E1" StrokeThickness="2" Width="11" Height="11" Stretch="Uniform"/>
+                </Button>
+                <TextBlock x:Name="MsgText" VerticalAlignment="Center" FontSize="13" FontWeight="Medium" TextWrapping="Wrap"/>
+            </DockPanel>
+        </Border>
+
+        <!-- ══════════════════ RESULTS ══════════════════ -->
+        <Grid Grid.Row="4">
+            <StackPanel x:Name="EmptyState" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="32" Spacing="8">
+                <Border Width="72" Height="72" CornerRadius="16" Background="#111827" BorderBrush="#FFFFFF14" BorderThickness="1" HorizontalAlignment="Center" Margin="0,0,0,8">
+                    <Path Data="{StaticResource IconSearch}" Stroke="#64748B" StrokeThickness="1.8"
+                          Width="32" Height="32" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <TextBlock x:Name="EmptyTitle" Text="Ready to search your images"
+                           Foreground="{StaticResource TextPrimary}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                <TextBlock x:Name="EmptyMsg" Text="Select or drop a folder above, enter keywords, and press Enter or click Scan."
+                           Foreground="{StaticResource TextSecondary}" FontSize="13"
+                           HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="440" TextWrapping="Wrap"/>
+            </StackPanel>
+
+            <ScrollViewer x:Name="ResultsScroll" IsVisible="False"
+                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="ResultsStack" Margin="20,16,20,20"/>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- ══════════════════ ACTION FOOTER ══════════════════ -->
+        <Border x:Name="FooterBar" Grid.Row="5" Padding="28,12"
+                BorderBrush="#FFFFFF12" BorderThickness="0,1,0,0"
+                Background="#0A0F1C" IsVisible="False">
+            <DockPanel>
+                <TextBlock x:Name="FooterCount" DockPanel.Dock="Right"
+                           Foreground="#C084FC" FontWeight="SemiBold" FontSize="13"
+                           VerticalAlignment="Center" Margin="20,0,0,0"/>
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button Click="CopyPaths_Click" Classes="BtnBase">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <Path Data="{StaticResource IconCopy}" Stroke="{StaticResource TextSecondary}" StrokeThickness="1.8" Width="14" Height="14" Stretch="Uniform"/>
+                            <TextBlock Text="Copy Paths" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Click="CopyPhotos_Click" Classes="BtnBase">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <Path Data="{StaticResource IconFolder}" Stroke="{StaticResource TextSecondary}" StrokeThickness="1.8" Width="14" Height="14" Stretch="Uniform"/>
+                            <TextBlock Text="Copy Photos To…" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Click="OpenGallery_Click" Classes="BtnBase">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <Path Data="{StaticResource IconGlobe}" Stroke="{StaticResource TextSecondary}" StrokeThickness="1.8" Width="14" Height="14" Stretch="Uniform"/>
+                            <TextBlock Text="HTML Gallery" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Click="ExportMatches_Click" Classes="BtnPrimary">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <Path Data="{StaticResource IconExport}" Stroke="White" StrokeThickness="1.8" Width="14" Height="14" Stretch="Uniform"/>
+                            <TextBlock Text="Export CSV / JSON" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- ══════════════════ DRAG & DROP OVERLAY ══════════════════ -->
+        <Border x:Name="DropOverlay" Grid.RowSpan="6" Background="#D9070B14" IsVisible="False" IsHitTestVisible="False">
+            <Border Margin="36" CornerRadius="16" BorderBrush="#8B5CF6" BorderThickness="2" Background="#161E3180">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8">
+                    <Border Width="64" Height="64" CornerRadius="14" Background="#8B5CF628" BorderBrush="#8B5CF6" BorderThickness="1" HorizontalAlignment="Center" Margin="0,0,0,8">
+                        <Path Data="{StaticResource IconFolder}" Stroke="#C084FC" StrokeThickness="2"
+                              Width="28" Height="28" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Text="Drop folders to add to scan" Foreground="{StaticResource TextPrimary}"
+                               FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                    <TextBlock Text="Images inside dropped folders will be scanned with local OCR"
+                               Foreground="{StaticResource TextSecondary}" FontSize="13" HorizontalAlignment="Center"/>
+                </StackPanel>
+            </Border>
+        </Border>
+
+        <!-- ══════════════════ IN-APP PREVIEW LIGHTBOX ══════════════════ -->
+        <Grid x:Name="PreviewOverlay" Grid.RowSpan="6" Background="#E6050811" IsVisible="False"
+              PointerPressed="PreviewBackdrop_PointerPressed">
+            <Border MaxWidth="920" MaxHeight="700" Margin="40"
+                    Background="#0F172A" CornerRadius="12"
+                    BorderBrush="#FFFFFF22" BorderThickness="1"
+                    PointerPressed="PreviewModal_PointerPressed">
+                <Grid RowDefinitions="Auto,*,Auto">
+                    <DockPanel Grid.Row="0" Margin="20,14,16,12">
+                        <Button DockPanel.Dock="Right" Click="ClosePreview_Click" Classes="InlineClearBtn"
+                                Width="32" Height="32" AutomationProperties.Name="Close preview" ToolTip.Tip="Close (Esc)">
+                            <Path Data="{StaticResource IconClose}" Stroke="#CBD5E1" StrokeThickness="2" Width="13" Height="13" Stretch="Uniform"/>
+                        </Button>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="PreviewTitle" Foreground="{StaticResource TextPrimary}"
+                                       FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="PreviewPath" Foreground="{StaticResource TextSecondary}"
+                                       FontSize="11.5" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <Border Grid.Row="1" Background="#070B14" Margin="16,0" CornerRadius="8" BorderBrush="#FFFFFF10" BorderThickness="1" ClipToBounds="True">
+                        <Image x:Name="PreviewImage" Stretch="Uniform" Margin="8"/>
+                    </Border>
+
+                    <DockPanel Grid.Row="2" Margin="16,12,16,16">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                            <Button Click="PreviewCopyPath_Click" Classes="BtnBase">
+                                <StackPanel Orientation="Horizontal" Spacing="7">
+                                    <Path Data="{StaticResource IconCopy}" Stroke="{StaticResource TextSecondary}" StrokeThickness="1.8" Width="14" Height="14" Stretch="Uniform"/>
+                                    <TextBlock Text="Copy Path" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Click="PreviewOpenExternal_Click" Classes="BtnPrimary">
+                                <StackPanel Orientation="Horizontal" Spacing="7">
+                                    <Path Data="{StaticResource IconExternal}" Stroke="White" StrokeThickness="1.8" Width="14" Height="14" Stretch="Uniform"/>
+                                    <TextBlock Text="Open Default App" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
+                            <Button x:Name="PreviewPrevBtn" Click="PreviewPrev_Click" Classes="BtnBase" Padding="12,0" ToolTip.Tip="Previous match (Left Arrow)">
+                                <Path Data="{StaticResource IconChevronLeft}" Stroke="{StaticResource TextPrimary}" StrokeThickness="2" Width="14" Height="14" Stretch="Uniform"/>
+                            </Button>
+                            <Button x:Name="PreviewNextBtn" Click="PreviewNext_Click" Classes="BtnBase" Padding="12,0" ToolTip.Tip="Next match (Right Arrow)">
+                                <Path Data="{StaticResource IconChevronRight}" Stroke="{StaticResource TextPrimary}" StrokeThickness="2" Width="14" Height="14" Stretch="Uniform"/>
+                            </Button>
+                            <TextBlock x:Name="PreviewCounter" Foreground="{StaticResource TextSecondary}"
+                                       FontSize="12.5" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

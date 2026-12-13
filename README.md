@@ -4,21 +4,21 @@
 
 <div align="center">
 
-[![Download ImgSeek.exe](https://img.shields.io/badge/Download-ImgSeek.exe%20(v2.6.0)-8B5CF6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/aaditya079/ImgSeek/releases/latest)
-[![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011-0F172A?style=for-the-badge)](https://github.com/aaditya079/ImgSeek)
-[![Offline](https://img.shields.io/badge/100%25%20Offline-Windows%20OCR-10B981?style=for-the-badge)](https://github.com/aaditya079/ImgSeek)
+[![Download ImgSeek](https://img.shields.io/badge/Download-ImgSeek%20(v3.0.0)-8B5CF6?style=for-the-badge)](https://github.com/aaditya079/ImgSeek/releases/latest)
+[![Platforms](https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-0F172A?style=for-the-badge)](https://github.com/aaditya079/ImgSeek)
+[![Offline](https://img.shields.io/badge/100%25%20Offline-Local%20OCR-10B981?style=for-the-badge)](https://github.com/aaditya079/ImgSeek)
 
 </div>
 
-**ImgSeek** is a fast, 100% offline Windows desktop & CLI utility that searches local folders of images (screenshots, receipts, scanned docs, photos) for any name, keyword, or regex using the native **`Windows.Media.Ocr`** engine.
+**ImgSeek** is a fast, 100% offline **Windows, macOS, and Linux** desktop & CLI utility (built with **Avalonia UI** & .NET 8) that searches local folders of images (screenshots, receipts, scanned docs, photos) for any name, keyword, or regex.
 
-Zero cloud uploads. Zero API keys. Single portable `.exe`.
+Zero cloud uploads. Zero API keys.
 
 ---
 
 ## Features
 
-- **100% Offline Hardware OCR** — Powered by Windows `Windows.Media.Ocr` with multi-threaded scanning.
+- **Cross-Platform Native UI & CLI** — Runs on **Windows 10/11** (native `Windows.Media.Ocr`, zero extra setup), **macOS**, and **Linux** (`tesseract` OCR).
 - **Flexible Query Syntax** — Combine **OR** (`;`, `,`) and **AND** (`&`) operators in the same search, or switch to **Regex** (`500ms` ReDoS timeout protected) and **Match Case**.
 - **In-App Quick-Preview Lightbox** — Click any result card to inspect full-size inside ImgSeek, step through matches with `←` / `→`, copy the path, or open in your default viewer.
 - **Drag & Drop + Multi-Folder** — Drop folders directly onto the window (with live dropzone overlay) or enter multiple `;`-separated paths.
@@ -88,12 +88,20 @@ You can also run **`SearchImagesByName.bat`** for an interactive terminal prompt
 
 ## Build from Source
 
-Requires **.NET 8 SDK** on Windows 10/11 (SDK `10.0.19041.0+`):
+Requires **.NET 8 SDK**:
 
-```powershell
+```bash
 git clone https://github.com/aaditya079/ImgSeek.git
 cd ImgSeek
-dotnet publish -c Release -r win-x64 --self-contained true
+
+# Windows (GUI + CLI with built-in Windows OCR)
+dotnet publish ImgSeek.csproj -f net8.0-windows10.0.19041.0 -c Release -r win-x64 --self-contained true
+
+# macOS (Apple Silicon) — requires: brew install tesseract
+dotnet publish ImgSeek.csproj -f net8.0 -c Release -r osx-arm64 --self-contained true
+
+# Linux (x64) — requires: sudo apt install tesseract-ocr
+dotnet publish ImgSeek.csproj -f net8.0 -c Release -r linux-x64 --self-contained true
 ```
 
 ---
@@ -102,11 +110,12 @@ dotnet publish -c Release -r win-x64 --self-contained true
 
 | File | Purpose |
 | :--- | :--- |
-| `Program.cs` | Hybrid entry point (CLI argument parser + WPF boot) |
-| `MainWindow.xaml` / `.cs` | WPF dark UI, preview lightbox, drag-and-drop, exports |
-| `OcrScannerCore.cs` | Multi-threaded `Windows.Media.Ocr` scanner & HTML gallery builder |
-| `SearchImagesByName.bat` | Interactive CLI wrapper script |
-| `ImgSeek.csproj` | .NET 8 single-file Windows x64 build config |
+| `Program.cs` | Hybrid entry point (CLI argument parser + Avalonia boot) |
+| `App.axaml` / `.cs` | Avalonia 11 application startup & Fluent dark theme |
+| `MainWindow.axaml` / `.cs` | Cross-platform dark UI, preview lightbox, drag-and-drop, exports |
+| `OcrScannerCore.cs` | Multi-threaded OCR scanner (`Windows.Media.Ocr` on Windows, `tesseract` on macOS/Linux) |
+| `SearchImagesByName.bat` | Interactive Windows CLI wrapper script |
+| `ImgSeek.csproj` | Multi-target .NET 8 Avalonia build config |
 
 ---
 

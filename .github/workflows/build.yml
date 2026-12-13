@@ -1,4 +1,4 @@
-name: Build Windows x64
+name: Cross-Platform Build
 
 on:
   push:
@@ -8,7 +8,12 @@ on:
 
 jobs:
   build:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ windows-latest, macos-latest, ubuntu-latest ]
+
+    runs-on: ${{ matrix.os }}
 
     steps:
       - name: Checkout repository

@@ -2,6 +2,13 @@
 
 All notable changes to **ImgSeek** are documented in this file.
 
+## [3.0.0] - 2026-12-13
+
+### Added
+- **Full Cross-Platform Support (Windows, macOS, Linux)** by porting the desktop UI from WPF to **Avalonia 11** and multi-targeting `net8.0-windows10.0.19041.0` + `net8.0`.
+- **Cross-Platform OCR Backend** in `OcrScannerCore.cs`: uses native `Windows.Media.Ocr` on Windows and `tesseract` CLI on macOS & Linux.
+- **Cross-Platform CI Matrix** in `.github/workflows/build.yml` (`windows-latest`, `macos-latest`, `ubuntu-latest`).
+
 ## [2.6.0] - 2026-12-13
 
 ### Added

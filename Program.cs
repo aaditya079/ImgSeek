@@ -6,11 +6,13 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 
 namespace ImgSeek
 {
     public static class Program
     {
+#if WINDOWS
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool AttachConsole(int dwProcessId);
 
@@ -23,6 +25,7 @@ namespace ImgSeek
         private const int ATTACH_PARENT_PROCESS = -1;
         private const int STD_OUTPUT_HANDLE = -11;
         private const int STD_ERROR_HANDLE = -12;
+#endif
 
         [STAThread]
         public static void Main(string[] args)
@@ -50,9 +53,8 @@ namespace ImgSeek
             {
                 try
                 {
-                    File.AppendAllText(tempLogPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] Launching WPF application...\n");
-                    var app = new App();
-                    app.Run();
+                    File.AppendAllText(tempLogPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] Launching Avalonia application...\n");
+                    BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
                 }
                 catch (Exception ex)
                 {
@@ -69,8 +71,15 @@ namespace ImgSeek
             }
         }
 
+        public static AppBuilder BuildAvaloniaApp() =>
+            AppBuilder.Configure<App>()
+                .UsePlatformDetect()
+                .WithInterFont()
+                .LogToTrace();
+
         private static void AttachParentConsole()
         {
+#if WINDOWS
             try
             {
                 if (AttachConsole(ATTACH_PARENT_PROCESS))
@@ -90,6 +99,7 @@ namespace ImgSeek
             {
                 // Ignore console attachment errors
             }
+#endif
         }
 
         private static async Task<int> RunCliModeAsync(string[] args)

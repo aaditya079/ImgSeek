@@ -1,14 +1,17 @@
 // reze ma queen 🥀
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+#if WINDOWS
 using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
 using Windows.Storage;
 using Windows.Storage.Streams;
+#endif
 
 namespace ImgSeek
 {
@@ -121,13 +124,6 @@ namespace ImgSeek
             int current = 0;
             int total = allImages.Count;
 
-            // Determine target language
-            Windows.Globalization.Language? targetLanguage = null;
-            if (!string.IsNullOrEmpty(options.LanguageTag))
-            {
-                targetLanguage = new Windows.Globalization.Language(options.LanguageTag);
-            }
-
             // reze ma queen 🥀
             int dop = options.MaxDegreeOfParallelism > 0 ? options.MaxDegreeOfParallelism : Environment.ProcessorCount;
             using var semaphore = new SemaphoreSlim(dop);
@@ -150,33 +146,11 @@ namespace ImgSeek
                         progress.Report(new ScanProgress { Current = thisIndex, Total = total, CurrentFile = name });
 
                         string fullPath = Path.GetFullPath(imgPath);
-                        var storageFile = await StorageFile.GetFileFromPathAsync(fullPath);
-                        using var stream = await storageFile.OpenAsync(FileAccessMode.Read);
-                        var decoder = await BitmapDecoder.CreateAsync(stream);
-                        var bitmap = await decoder.GetSoftwareBitmapAsync();
-
-                        // Instantiate local OcrEngine for thread safety
-                        OcrEngine? engine = null;
-                        if (targetLanguage != null && OcrEngine.IsLanguageSupported(targetLanguage))
-                        {
-                            engine = OcrEngine.TryCreateFromLanguage(targetLanguage);
-                        }
-                        
-                        if (engine == null)
-                        {
-                            engine = OcrEngine.TryCreateFromUserProfileLanguages();
-                        }
-
-                        if (engine == null)
-                        {
-                            throw new InvalidOperationException("Could not create Windows OCR engine. Ensure a Windows Language Pack with OCR support is installed.");
-                        }
-
-                        var result = await engine.RecognizeAsync(bitmap);
+                        string ocrText = await RecognizeTextAsync(fullPath, options.LanguageTag, cancellationToken);
                         // reze ma queen 🥀
                         if (options.UseRegex && regex != null)
                         {
-                            if (regex.IsMatch(result.Text))
+                            if (regex.IsMatch(ocrText))
                             {
                                 lock (matches)
                                 {
@@ -196,8 +170,8 @@ namespace ImgSeek
                                 foreach (var kw in subTerms)
                                 {
                                     bool hasKw = options.CaseSensitive
-                                        ? result.Text.Contains(kw)
-                                        : result.Text.Contains(kw, StringComparison.OrdinalIgnoreCase);
+                                        ? ocrText.Contains(kw)
+                                        : ocrText.Contains(kw, StringComparison.OrdinalIgnoreCase);
                                     if (!hasKw) { allSubMatch = false; break; }
                                 }
                                 if (allSubMatch)
@@ -232,6 +206,64 @@ namespace ImgSeek
 
             await Task.WhenAll(tasks);
             return matches;
+        }
+
+        private static async Task<string> RecognizeTextAsync(string fullPath, string? languageTag, CancellationToken ct)
+        {
+#if WINDOWS
+            var storageFile = await StorageFile.GetFileFromPathAsync(fullPath);
+            using var stream = await storageFile.OpenAsync(FileAccessMode.Read);
+            var decoder = await BitmapDecoder.CreateAsync(stream);
+            var bitmap = await decoder.GetSoftwareBitmapAsync();
+
+            OcrEngine? engine = null;
+            if (!string.IsNullOrEmpty(languageTag))
+            {
+                var targetLanguage = new Windows.Globalization.Language(languageTag);
+                if (OcrEngine.IsLanguageSupported(targetLanguage))
+                {
+                    engine = OcrEngine.TryCreateFromLanguage(targetLanguage);
+                }
+            }
+
+            engine ??= OcrEngine.TryCreateFromUserProfileLanguages();
+            if (engine == null)
+            {
+                throw new InvalidOperationException("Could not create Windows OCR engine. Ensure a Windows Language Pack with OCR support is installed.");
+            }
+
+            var result = await engine.RecognizeAsync(bitmap);
+            return result.Text ?? "";
+#else
+            var psi = new ProcessStartInfo
+            {
+                FileName = "tesseract",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            psi.ArgumentList.Add(fullPath);
+            psi.ArgumentList.Add("stdout");
+            psi.ArgumentList.Add("--psm");
+            psi.ArgumentList.Add("3");
+            if (!string.IsNullOrWhiteSpace(languageTag))
+            {
+                psi.ArgumentList.Add("-l");
+                psi.ArgumentList.Add(languageTag);
+            }
+
+            using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start tesseract. Install Tesseract OCR (`brew install tesseract` on macOS or `sudo apt install tesseract-ocr` on Linux).");
+            string stdout = await proc.StandardOutput.ReadToEndAsync(ct);
+            string stderr = await proc.StandardError.ReadToEndAsync(ct);
+            await proc.WaitForExitAsync(ct);
+
+            if (proc.ExitCode != 0 && !string.IsNullOrWhiteSpace(stderr) && stderr.Contains("Failed loading language", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"Tesseract language pack '{languageTag}' is not installed.");
+            }
+            return proc.ExitCode == 0 ? stdout : "";
+#endif
         }
 
         public static string BuildHtml(Dictionary<string, List<string>> groups, string searchTerm, string copyBatName)
