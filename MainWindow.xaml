@@ -429,11 +429,11 @@
                         <TextBox x:Name="SearchBox" Style="{StaticResource InputBox}"
                                  KeyDown="SearchBox_KeyDown"
                                  AutomationProperties.Name="Search keywords"
-                                 ToolTip="Keywords separated by ; or , (Press Enter to scan)"/>
+                                 ToolTip="Use ; or , for OR, and &amp; for AND within the same image (e.g. Aadi &amp; Nyte; Reze)"/>
                         <Path Data="{StaticResource IconSearch}" Stroke="{StaticResource TextSecondary}" StrokeThickness="1.8"
                               StrokeStartLineCap="Round" Width="14" Height="14" Stretch="Uniform"
                               IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0"/>
-                        <TextBlock x:Name="SearchHintTb" Text="Keywords (a; b or a, b)…"
+                        <TextBlock x:Name="SearchHintTb" Text="Keywords (a &amp; b; c)…"
                                    IsHitTestVisible="False" Foreground="{StaticResource TextPlaceholder}"
                                    FontSize="13" Margin="36,0,34,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                         <Button x:Name="ClearSearchBtn" Style="{StaticResource InlineClearBtn}"

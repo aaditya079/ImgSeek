@@ -33,6 +33,33 @@ namespace ImgSeek
 
     public static class OcrScannerCore
     {
+        private static List<(string Label, string[] Terms)> ParseQueryClauses(string searchTerm, bool matchAllKeywords)
+        {
+            var rawClauses = searchTerm.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var clauses = new List<(string Label, string[] Terms)>();
+
+            if (matchAllKeywords)
+            {
+                var allTerms = new List<string>();
+                foreach (var rc in rawClauses)
+                {
+                    foreach (var t in rc.Split('&', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                        allTerms.Add(t);
+                }
+                if (allTerms.Count > 0)
+                    clauses.Add((string.Join(" & ", allTerms), allTerms.ToArray()));
+                return clauses;
+            }
+
+            foreach (var rc in rawClauses)
+            {
+                var subTerms = rc.Split('&', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                if (subTerms.Length > 0)
+                    clauses.Add((string.Join(" & ", subTerms), subTerms));
+            }
+            return clauses;
+        }
+
         public static async Task<Dictionary<string, List<string>>> RunScanAsync(
             string imageDir,
             string searchTerm,
@@ -42,24 +69,20 @@ namespace ImgSeek
         {
             // reze ma queen 🥀
             var matches = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            var clauses = options.UseRegex
+                ? new List<(string Label, string[] Terms)>()
+                : ParseQueryClauses(searchTerm, options.MatchAllKeywords);
+
             if (options.UseRegex)
             {
                 matches[searchTerm] = new List<string>();
             }
             else
             {
-                var keywords = searchTerm.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                if (options.MatchAllKeywords)
+                foreach (var (label, _) in clauses)
                 {
-                    string combinedKey = string.Join(" & ", keywords);
-                    matches[combinedKey] = new List<string>();
-                }
-                else
-                {
-                    foreach (var kw in keywords)
-                    {
-                        matches[kw] = new List<string>();
-                    }
+                    if (!matches.ContainsKey(label))
+                        matches[label] = new List<string>();
                 }
             }
 
@@ -166,55 +189,31 @@ namespace ImgSeek
                         }
                         else
                         {
-                            var keywords = searchTerm.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                            if (keywords.Length > 0)
+                            bool matchedAny = false;
+                            foreach (var (label, subTerms) in clauses)
                             {
-                                if (options.MatchAllKeywords)
+                                bool allSubMatch = true;
+                                foreach (var kw in subTerms)
                                 {
-                                    bool allMatch = true;
-                                    foreach (var kw in keywords)
+                                    bool hasKw = options.CaseSensitive
+                                        ? result.Text.Contains(kw)
+                                        : result.Text.Contains(kw, StringComparison.OrdinalIgnoreCase);
+                                    if (!hasKw) { allSubMatch = false; break; }
+                                }
+                                if (allSubMatch)
+                                {
+                                    matchedAny = true;
+                                    lock (matches)
                                     {
-                                        bool hasKw = options.CaseSensitive
-                                            ? result.Text.Contains(kw)
-                                            : result.Text.ToLower().Contains(kw.ToLower());
-                                        if (!hasKw) { allMatch = false; break; }
-                                    }
-                                    if (allMatch)
-                                    {
-                                        string combinedKey = string.Join(" & ", keywords);
-                                        lock (matches)
-                                        {
-                                            if (!matches.ContainsKey(combinedKey))
-                                                matches[combinedKey] = new List<string>();
-                                            matches[combinedKey].Add(fullPath);
-                                        }
-                                        progress.Report(new ScanProgress { Current = thisIndex, Total = total, CurrentFile = name, IsMatch = true, MatchPath = fullPath });
+                                        if (!matches.ContainsKey(label))
+                                            matches[label] = new List<string>();
+                                        matches[label].Add(fullPath);
                                     }
                                 }
-                                else
-                                {
-                                    bool matchedAny = false;
-                                    foreach (var kw in keywords)
-                                    {
-                                        bool hasKw = options.CaseSensitive
-                                            ? result.Text.Contains(kw)
-                                            : result.Text.ToLower().Contains(kw.ToLower());
-                                        if (hasKw)
-                                        {
-                                            lock (matches)
-                                            {
-                                                if (!matches.ContainsKey(kw))
-                                                    matches[kw] = new List<string>();
-                                                matches[kw].Add(fullPath);
-                                            }
-                                            matchedAny = true;
-                                        }
-                                    }
-                                    if (matchedAny)
-                                    {
-                                        progress.Report(new ScanProgress { Current = thisIndex, Total = total, CurrentFile = name, IsMatch = true, MatchPath = fullPath });
-                                    }
-                                }
+                            }
+                            if (matchedAny)
+                            {
+                                progress.Report(new ScanProgress { Current = thisIndex, Total = total, CurrentFile = name, IsMatch = true, MatchPath = fullPath });
                             }
                         }
                     }
