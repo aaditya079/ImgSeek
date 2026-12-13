@@ -15,6 +15,11 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <ApplicationIcon>imgseek_icon.ico</ApplicationIcon>
     <Version>2.6.0</Version>
+    <Authors>Aaditya Srinivasan (aaditya079)</Authors>
+    <Product>ImgSeek</Product>
+    <Description>Offline Windows OCR image search utility (GUI &amp; CLI)</Description>
+    <RepositoryUrl>https://github.com/aaditya079/ImgSeek</RepositoryUrl>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
   </PropertyGroup>
 
   <ItemGroup>

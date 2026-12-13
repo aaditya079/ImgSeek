@@ -15,10 +15,10 @@ set "CSPROJ=%SCRIPT_DIR%ImgSeek.csproj"
 
 REM -- Check the project file exists --
 if not exist "%CSPROJ%" (
-    echo ERROR: Cannot find OcrScanner.csproj
+    echo ERROR: Cannot find ImgSeek.csproj
     echo Expected at: %CSPROJ%
     echo.
-    echo Make sure SearchImagesByName.bat is in the same folder as OcrScanner.csproj
+    echo Make sure SearchImagesByName.bat is in the same folder as ImgSeek.csproj
     echo.
     pause
     exit /b 1
@@ -66,7 +66,7 @@ if not exist "%EXE%" (
 
 REM -- Ask user for inputs --
 set /p "FOLDER=Enter folder path to scan: "
-set /p "TERM=Enter name to search for: "
+set /p "TERM=Enter search query (use ; for OR, & for AND): "
 
 echo.
 echo Scanning "%FOLDER%" for "%TERM%"...
