@@ -14,14 +14,15 @@ ImgSeek is a local Windows utility that **scans folders of images using built-in
 
 ## 🌟 Key Features
 
-*   **🎨 Premium Purple Theme**: A gorgeous, modern dark-mode desktop app styled with vibrant purple/lilac and violet accents, featuring smooth scale-hover transitions and type-colored badges.
-*   **🔑 Grouped Multiple Keywords**: Enter multiple search keywords separated by commas `,` or semicolons `;`. ImgSeek runs scans and visually separates the results into distinct, labeled sections (e.g. `Aadi` and `nyte` appear in their own rows).
-*   **🧠 AND/OR Matching Modes**: Toggle between searching for *any* keyword (OR logic) or requiring *all* keywords to match (AND logic).
-*   **⚡ Local Hardware OCR**: Powered by the native Windows `Windows.Media.Ocr` engine. Runs entirely offline with zero internet access, zero external APIs, and no data leaks.
-*   **🖼️ Real-Time Results**: Matches populate live in a grid as the folder is scanned. You can view files, copy file paths, or copy matches to another folder in bulk.
-*   **📁 Web Gallery Export**: Export matches into a local interactive HTML gallery (which preserves your keyword groupings, has a click-to-enlarge lightbox, and includes a batch script to copy matched files in one click).
+*   **🎨 Cohesive Dark UI & Vector Iconography**: Modern dark-slate desktop interface with unified `#8B5CF6` violet accents, crisp vector icons, high-contrast typography (WCAG AA), and full keyboard navigation (`Ctrl+F` to search, `Ctrl+O` to browse, `Esc` to cancel/dismiss).
+*   **🖼️ In-App Quick-Preview Lightbox**: Click any matched card (or press `Enter`/`Space`) to inspect the image full-size inside ImgSeek, step through matches with `←` / `→`, copy the path, or open it in your default viewer.
+*   **📂 Drag-and-Drop Overlay & Multi-Folder Support**: Drag folders directly onto the window with a live dropzone overlay, or enter multiple `;`-separated folder paths with one-click inline clear buttons.
+*   **🔑 Grouped Multiple Keywords**: Enter multiple search keywords separated by commas `,` or semicolons `;`. ImgSeek visually groups matches into labeled sections per keyword.
+*   **🧠 AND/OR & Regex Matching**: Toggle between matching *any* keyword (OR), requiring *all* keywords (AND), case-sensitive search, or regular expressions.
+*   **⚡ Local Hardware OCR**: Powered by the native Windows `Windows.Media.Ocr` engine. Runs 100% offline with zero internet access, zero external APIs, and no data leaks.
+*   **🌐 HTML Gallery, CSV & JSON Export**: Export matches to CSV/JSON, copy all paths, bulk-copy matched photos to another folder, or open a standalone interactive HTML gallery.
 *   **🔒 Security Hardened**: Safeguarded against ReDoS (Regular Expression Denial of Service) via strict timeout policies, and shielded against command injection by sanitizing all shell operators and quotes.
-*   **📦 Portable Single-File Executable**: Built self-contained so you can copy and run the app on Windows 10 or 11 without installing any .NET runtimes or SDKs.
+*   **📦 Portable Single-File Executable**: Built self-contained so you can copy and run `ImgSeek.exe` on Windows 10 or 11 without installing any .NET runtimes or SDKs.
 
 ---
 

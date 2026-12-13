@@ -366,7 +366,7 @@
                 <Border DockPanel.Dock="Right" VerticalAlignment="Center" HorizontalAlignment="Right"
                         Background="{StaticResource BgSurface}" CornerRadius="6" Padding="10,5"
                         BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1">
-                    <TextBlock Text="v2.5.1 · Offline" Foreground="{StaticResource TextSecondary}" FontSize="11.5" FontWeight="SemiBold"/>
+                    <TextBlock Text="v2.6.0 · Offline" Foreground="{StaticResource TextSecondary}" FontSize="11.5" FontWeight="SemiBold"/>
                 </Border>
             </DockPanel>
         </Border>
