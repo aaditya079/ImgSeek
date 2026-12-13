@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -17,6 +18,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Path = System.IO.Path;
 
 namespace ImgSeek
 {
@@ -24,13 +26,18 @@ namespace ImgSeek
     {
         private const int SectionPageSize = 60;
         private readonly List<ScanMatch> _matches = new();
+        private Dictionary<string, List<ScanMatch>> _rawDetailedResults = new();
         private Dictionary<string, List<string>> _lastResults = new();
         private CancellationTokenSource? _cts;
         private string _activeFolder = "";
         private string _activeTerm = "";
         private int _previewIndex = -1;
+        private List<WordBox> _currentPreviewBoxes = new();
         private readonly DispatcherTimer _msgTimer = new() { Interval = TimeSpan.FromSeconds(3.5) };
+        private readonly DispatcherTimer _instantTimer = new() { Interval = TimeSpan.FromMilliseconds(180) };
         private readonly SemaphoreSlim _thumbGate = new(4);
+        private readonly FolderWatchService _watcher = new();
+        private bool _isScanning;
 
         public MainWindow()
         {
@@ -52,6 +59,29 @@ namespace ImgSeek
                 _msgTimer.Stop();
                 HideMsg();
             };
+
+            _instantTimer.Tick += (_, _) =>
+            {
+                _instantTimer.Stop();
+                RunInstantCachedSearch();
+            };
+
+            SearchBox.TextChanged += (_, _) =>
+            {
+                if (!_isScanning && !string.IsNullOrWhiteSpace(FolderBox.Text) && !string.IsNullOrWhiteSpace(SearchBox.Text))
+                {
+                    _instantTimer.Stop();
+                    _instantTimer.Start();
+                }
+            };
+
+            _watcher.FileIndexed += _ => Dispatcher.UIThread.Post(() =>
+            {
+                if (!string.IsNullOrWhiteSpace(SearchBox.Text) && !_isScanning)
+                    RunInstantCachedSearch();
+            });
+
+            Closed += (_, _) => _watcher.Dispose();
 
             AddHandler(DragDrop.DragEnterEvent, MainWindow_DragEnter);
             AddHandler(DragDrop.DragOverEvent, MainWindow_DragOver);
@@ -93,7 +123,11 @@ namespace ImgSeek
                     Cursor = new Cursor(StandardCursorType.Hand)
                 };
                 ToolTip.SetTip(chip, folder);
-                chip.Click += (_, _) => { FolderBox.Text = folder; };
+                chip.Click += (_, _) =>
+                {
+                    FolderBox.Text = folder;
+                    UpdateWatcher();
+                };
                 RecentFoldersPanel.Children.Add(chip);
             }
             RecentFoldersRow.IsVisible = true;
@@ -110,6 +144,7 @@ namespace ImgSeek
         {
             FolderBox.Text = "";
             FolderBox.Focus();
+            UpdateWatcher();
         }
 
         private void ClearSearch_Click(object? sender, RoutedEventArgs e)
@@ -120,8 +155,25 @@ namespace ImgSeek
 
         private string GetInput(TextBox tb) => (tb.Text ?? "").Trim();
 
+        private void UpdateWatcher()
+        {
+            if (AutoWatchCheck.IsChecked == true && !string.IsNullOrWhiteSpace(FolderBox.Text))
+                _watcher.WatchFolders(FolderBox.Text);
+            else
+                _watcher.WatchFolders("");
+        }
+
+        private void AutoWatch_Changed(object? sender, RoutedEventArgs e) => UpdateWatcher();
+
         private async void Window_KeyDown(object? sender, KeyEventArgs e)
         {
+            if (IndexModalOverlay.IsVisible && e.Key == Key.Escape)
+            {
+                IndexModalOverlay.IsVisible = false;
+                e.Handled = true;
+                return;
+            }
+
             if (PreviewOverlay.IsVisible)
             {
                 if (e.Key == Key.Escape) { ClosePreview(); e.Handled = true; return; }
@@ -176,7 +228,31 @@ namespace ImgSeek
                 FolderBox.Text = string.IsNullOrWhiteSpace(FolderBox.Text)
                     ? joined
                     : FolderBox.Text.TrimEnd(';') + ";" + joined;
+                UpdateWatcher();
             }
+        }
+
+        private void RunInstantCachedSearch()
+        {
+            string folder = GetInput(FolderBox);
+            string term = GetInput(SearchBox);
+            if (string.IsNullOrWhiteSpace(folder) || string.IsNullOrWhiteSpace(term)) return;
+
+            var options = new ScanOptions
+            {
+                CaseSensitive = CaseSensitiveCheck.IsChecked == true,
+                UseRegex = RegexCheck.IsChecked == true,
+                MatchAllKeywords = MatchAllCheck.IsChecked == true
+            };
+            if (options.UseRegex) return;
+
+            var cached = OcrScannerCore.SearchCachedInstant(folder, term, options);
+            if (cached.Count == 0) return;
+
+            _activeFolder = folder;
+            _activeTerm = term;
+            _rawDetailedResults = cached;
+            ApplyFiltersAndRenderResults(fromCacheOnly: true);
         }
 
         private async void Scan_Click(object? sender, RoutedEventArgs e) => await RunScanAsync();
@@ -186,6 +262,7 @@ namespace ImgSeek
             if (e.Key == Key.Enter)
             {
                 e.Handled = true;
+                _instantTimer.Stop();
                 await RunScanAsync();
             }
         }
@@ -193,6 +270,7 @@ namespace ImgSeek
         private async Task RunScanAsync()
         {
             // reze ma queen 🥀
+            _instantTimer.Stop();
             string folder = GetInput(FolderBox);
             string term = GetInput(SearchBox);
 
@@ -206,6 +284,7 @@ namespace ImgSeek
 
             HideMsg();
             _matches.Clear();
+            _rawDetailedResults.Clear();
             _lastResults.Clear();
             ResultsStack.Children.Clear();
             _activeFolder = folder;
@@ -243,7 +322,7 @@ namespace ImgSeek
                 if (p.IsMatch && p.MatchPath != null)
                 {
                     if (!_matches.Exists(m => m.FilePath == p.MatchPath))
-                        _matches.Add(new ScanMatch(p.MatchPath, ""));
+                        _matches.Add(new ScanMatch(p.MatchPath, "", new List<WordBox>()));
                     MatchStats.Text = $"{_matches.Count} match{(_matches.Count == 1 ? "" : "es")}";
                 }
             }));
@@ -257,6 +336,8 @@ namespace ImgSeek
                 }
                 catch { }
 
+                UpdateWatcher();
+
                 var options = new ScanOptions
                 {
                     CaseSensitive = CaseSensitiveCheck.IsChecked == true,
@@ -264,129 +345,14 @@ namespace ImgSeek
                     LanguageTag = null,
                     MatchAllKeywords = MatchAllCheck.IsChecked == true
                 };
-                var detailedResults = await Task.Run(() => OcrScannerCore.RunScanWithSnippetsAsync(folder, term, options, progress, token), token);
-                _lastResults = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-                foreach (var kvp in detailedResults)
-                {
-                    var paths = new List<string>(kvp.Value.Count);
-                    foreach (var m in kvp.Value) paths.Add(m.FilePath);
-                    _lastResults[kvp.Key] = paths;
-                }
+                _rawDetailedResults = await Task.Run(() => OcrScannerCore.RunScanWithSnippetsAsync(folder, term, options, progress, token), token);
 
                 ScanProgressBar.Value = 100;
                 ProgressPct.Text = "100%";
                 ProgressFile.Text = "Scan complete";
                 ProgressStats.Text = $"Finished — {folder}";
 
-                ResultsStack.Children.Clear();
-                int totalMatches = 0;
-                foreach (var kvp in detailedResults) totalMatches += kvp.Value.Count;
-
-                if (totalMatches == 0)
-                {
-                    ShowMsg($"No images or PDFs found containing \"{term}\".", error: false);
-                    EmptyTitle.Text = $"No matches for \"{term}\"";
-                    EmptyMsg.Text = "Try a different keyword, disable Match Case, or scan another folder.";
-                    EmptyState.IsVisible = true;
-                    ResultsScroll.IsVisible = false;
-                }
-                else
-                {
-                    FooterBar.IsVisible = true;
-                    FooterCount.Text = $"{totalMatches} match{(totalMatches == 1 ? "" : "es")}";
-
-                    _matches.Clear();
-                    var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var kvp in detailedResults)
-                    {
-                        foreach (var m in kvp.Value)
-                        {
-                            if (seen.Add(m.FilePath)) _matches.Add(m);
-                        }
-                    }
-
-                    foreach (var kvp in detailedResults)
-                    {
-                        if (kvp.Value.Count == 0) continue;
-
-                        var sectionPanel = new StackPanel { Margin = new Thickness(0, 0, 0, 24) };
-                        var headerGrid = new Grid
-                        {
-                            Margin = new Thickness(8, 0, 8, 10),
-                            ColumnDefinitions = new ColumnDefinitions("*,Auto")
-                        };
-
-                        var headerText = new TextBlock
-                        {
-                            Text = $"Keyword: {kvp.Key}",
-                            Foreground = new SolidColorBrush(Color.Parse("#C084FC")),
-                            FontSize = 14,
-                            FontWeight = FontWeight.SemiBold,
-                            VerticalAlignment = VerticalAlignment.Center
-                        };
-
-                        var countText = new TextBlock
-                        {
-                            Text = $"{kvp.Value.Count} match{(kvp.Value.Count == 1 ? "" : "es")}",
-                            Foreground = new SolidColorBrush(Color.Parse("#94A3B8")),
-                            FontSize = 12,
-                            FontWeight = FontWeight.SemiBold,
-                            VerticalAlignment = VerticalAlignment.Center
-                        };
-
-                        Grid.SetColumn(headerText, 0);
-                        Grid.SetColumn(countText, 1);
-                        headerGrid.Children.Add(headerText);
-                        headerGrid.Children.Add(countText);
-                        sectionPanel.Children.Add(headerGrid);
-
-                        var wrap = new WrapPanel { Orientation = Orientation.Horizontal };
-                        var sectionItems = kvp.Value;
-                        int rendered = 0;
-
-                        void RenderNextPage(Button? loadMoreBtn)
-                        {
-                            int end = Math.Min(rendered + SectionPageSize, sectionItems.Count);
-                            for (int i = rendered; i < end; i++)
-                            {
-                                AddImageCardToWrap(sectionItems[i], wrap);
-                            }
-                            rendered = end;
-                            if (loadMoreBtn != null)
-                            {
-                                int remaining = sectionItems.Count - rendered;
-                                if (remaining > 0)
-                                    loadMoreBtn.Content = $"Load {Math.Min(SectionPageSize, remaining)} more ({remaining} remaining)";
-                                else
-                                    sectionPanel.Children.Remove(loadMoreBtn);
-                            }
-                        }
-
-                        RenderNextPage(null);
-                        sectionPanel.Children.Add(wrap);
-
-                        if (rendered < sectionItems.Count)
-                        {
-                            int remaining = sectionItems.Count - rendered;
-                            var loadMoreBtn = new Button
-                            {
-                                Content = $"Load {Math.Min(SectionPageSize, remaining)} more ({remaining} remaining)",
-                                Margin = new Thickness(8, 10, 8, 0),
-                                Padding = new Thickness(16, 8),
-                                CornerRadius = new CornerRadius(8),
-                                Background = new SolidColorBrush(Color.Parse("#111827")),
-                                Foreground = new SolidColorBrush(Color.Parse("#E2E8F0")),
-                                BorderBrush = new SolidColorBrush(Color.Parse("#24FFFFFF")),
-                                BorderThickness = new Thickness(1),
-                                Cursor = new Cursor(StandardCursorType.Hand)
-                            };
-                            loadMoreBtn.Click += (_, _) => RenderNextPage(loadMoreBtn);
-                            sectionPanel.Children.Add(loadMoreBtn);
-                        }
-
-                        ResultsStack.Children.Add(sectionPanel);
-                    }
-                }
+                ApplyFiltersAndRenderResults(fromCacheOnly: false);
             }
             catch (OperationCanceledException)
             {
@@ -417,8 +383,166 @@ namespace ImgSeek
             }
         }
 
+        private void FilterOrSort_Changed(object? sender, SelectionChangedEventArgs e)
+        {
+            if (_rawDetailedResults.Count > 0 && !_isScanning)
+                ApplyFiltersAndRenderResults(fromCacheOnly: false);
+        }
+
+        private void ApplyFiltersAndRenderResults(bool fromCacheOnly)
+        {
+            if (ResultsStack == null) return;
+            int typeFilter = TypeFilterBox?.SelectedIndex ?? 0;   // 0=All, 1=Images, 2=PDFs
+            int dateFilter = DateFilterBox?.SelectedIndex ?? 0;   // 0=Any, 1=7d, 2=30d
+            int sortMode = SortBox?.SelectedIndex ?? 0;           // 0=Relevance, 1=Newest, 2=Name
+
+            long minTicks = 0;
+            if (dateFilter == 1) minTicks = DateTime.UtcNow.AddDays(-7).Ticks;
+            else if (dateFilter == 2) minTicks = DateTime.UtcNow.AddDays(-30).Ticks;
+
+            var filtered = new Dictionary<string, List<ScanMatch>>(StringComparer.OrdinalIgnoreCase);
+            _lastResults = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+
+            int totalMatches = 0;
+            foreach (var kvp in _rawDetailedResults)
+            {
+                var list = new List<ScanMatch>();
+                foreach (var m in kvp.Value)
+                {
+                    bool isPdf = Path.GetExtension(m.FilePath).Equals(".pdf", StringComparison.OrdinalIgnoreCase);
+                    if (typeFilter == 1 && isPdf) continue;
+                    if (typeFilter == 2 && !isPdf) continue;
+                    if (minTicks > 0 && m.MtimeTicks > 0 && m.MtimeTicks < minTicks) continue;
+                    list.Add(m);
+                }
+
+                if (sortMode == 1) list.Sort((a, b) => b.MtimeTicks.CompareTo(a.MtimeTicks));
+                else if (sortMode == 2) list.Sort((a, b) => string.Compare(Path.GetFileName(a.FilePath), Path.GetFileName(b.FilePath), StringComparison.OrdinalIgnoreCase));
+                else list.Sort((a, b) => a.Rank.CompareTo(b.Rank));
+
+                filtered[kvp.Key] = list;
+                var paths = new List<string>(list.Count);
+                foreach (var item in list) paths.Add(item.FilePath);
+                _lastResults[kvp.Key] = paths;
+                totalMatches += list.Count;
+            }
+
+            ResultsStack.Children.Clear();
+            _matches.Clear();
+
+            if (totalMatches == 0)
+            {
+                if (!fromCacheOnly) ShowMsg($"No matches found for \"{_activeTerm}\" with current filters.", error: false);
+                EmptyTitle.Text = $"No matches for \"{_activeTerm}\"";
+                EmptyMsg.Text = "Try changing your keyword, clearing filters, or running a full Scan.";
+                EmptyState.IsVisible = true;
+                ResultsScroll.IsVisible = false;
+                FooterBar.IsVisible = false;
+                return;
+            }
+
+            EmptyState.IsVisible = false;
+            ResultsScroll.IsVisible = true;
+            FooterBar.IsVisible = true;
+            FooterCount.Text = fromCacheOnly
+                ? $"{totalMatches} cached match{(totalMatches == 1 ? "" : "es")}"
+                : $"{totalMatches} match{(totalMatches == 1 ? "" : "es")}";
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kvp in filtered)
+            {
+                foreach (var m in kvp.Value)
+                {
+                    if (seen.Add(m.FilePath)) _matches.Add(m);
+                }
+            }
+
+            foreach (var kvp in filtered)
+            {
+                if (kvp.Value.Count == 0) continue;
+
+                var sectionPanel = new StackPanel { Margin = new Thickness(0, 0, 0, 24) };
+                var headerGrid = new Grid
+                {
+                    Margin = new Thickness(8, 0, 8, 10),
+                    ColumnDefinitions = new ColumnDefinitions("*,Auto")
+                };
+
+                var headerText = new TextBlock
+                {
+                    Text = $"Keyword: {kvp.Key}",
+                    Foreground = new SolidColorBrush(Color.Parse("#C084FC")),
+                    FontSize = 14,
+                    FontWeight = FontWeight.SemiBold,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+
+                var countText = new TextBlock
+                {
+                    Text = $"{kvp.Value.Count} match{(kvp.Value.Count == 1 ? "" : "es")}",
+                    Foreground = new SolidColorBrush(Color.Parse("#94A3B8")),
+                    FontSize = 12,
+                    FontWeight = FontWeight.SemiBold,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+
+                Grid.SetColumn(headerText, 0);
+                Grid.SetColumn(countText, 1);
+                headerGrid.Children.Add(headerText);
+                headerGrid.Children.Add(countText);
+                sectionPanel.Children.Add(headerGrid);
+
+                var wrap = new WrapPanel { Orientation = Orientation.Horizontal };
+                var sectionItems = kvp.Value;
+                int rendered = 0;
+
+                void RenderNextPage(Button? loadMoreBtn)
+                {
+                    int end = Math.Min(rendered + SectionPageSize, sectionItems.Count);
+                    for (int i = rendered; i < end; i++)
+                    {
+                        AddImageCardToWrap(sectionItems[i], wrap);
+                    }
+                    rendered = end;
+                    if (loadMoreBtn != null)
+                    {
+                        int remaining = sectionItems.Count - rendered;
+                        if (remaining > 0)
+                            loadMoreBtn.Content = $"Load {Math.Min(SectionPageSize, remaining)} more ({remaining} remaining)";
+                        else
+                            sectionPanel.Children.Remove(loadMoreBtn);
+                    }
+                }
+
+                RenderNextPage(null);
+                sectionPanel.Children.Add(wrap);
+
+                if (rendered < sectionItems.Count)
+                {
+                    int remaining = sectionItems.Count - rendered;
+                    var loadMoreBtn = new Button
+                    {
+                        Content = $"Load {Math.Min(SectionPageSize, remaining)} more ({remaining} remaining)",
+                        Margin = new Thickness(8, 10, 8, 0),
+                        Padding = new Thickness(16, 8),
+                        CornerRadius = new CornerRadius(8),
+                        Background = new SolidColorBrush(Color.Parse("#111827")),
+                        Foreground = new SolidColorBrush(Color.Parse("#E2E8F0")),
+                        BorderBrush = new SolidColorBrush(Color.Parse("#24FFFFFF")),
+                        BorderThickness = new Thickness(1),
+                        Cursor = new Cursor(StandardCursorType.Hand)
+                    };
+                    loadMoreBtn.Click += (_, _) => RenderNextPage(loadMoreBtn);
+                    sectionPanel.Children.Add(loadMoreBtn);
+                }
+
+                ResultsStack.Children.Add(sectionPanel);
+            }
+        }
+
         private void SetControls(bool scanning)
         {
+            _isScanning = scanning;
             ScanBtn.IsEnabled = !scanning;
             CancelBtn.IsEnabled = scanning;
             FolderBox.IsEnabled = !scanning;
@@ -459,10 +583,7 @@ namespace ImgSeek
             var sp = new StackPanel();
 
             var img = new Image { Height = 152, Stretch = Stretch.UniformToFill };
-            if (!isPdf)
-            {
-                _ = LoadThumbnailAsync(img, path);
-            }
+            if (!isPdf) _ = LoadThumbnailAsync(img, path);
 
             var overlay = new Border
             {
@@ -640,15 +761,10 @@ namespace ImgSeek
                         using var fs = File.OpenRead(path);
                         return Bitmap.DecodeToWidth(fs, 230);
                     }
-                    catch
-                    {
-                        return null;
-                    }
+                    catch { return null; }
                 });
                 if (bmp != null)
-                {
                     await Dispatcher.UIThread.InvokeAsync(() => img.Source = bmp);
-                }
             }
             finally
             {
@@ -679,6 +795,8 @@ namespace ImgSeek
 
             PreviewTitle.Text = Path.GetFileName(current.FilePath);
             PreviewPath.Text = current.FilePath;
+            _currentPreviewBoxes = current.MatchedBoxes;
+
             if (!string.IsNullOrWhiteSpace(current.Snippet))
             {
                 PreviewSnippet.Text = $"Match: {current.Snippet}";
@@ -704,6 +822,46 @@ namespace ImgSeek
             PreviewPrevBtn.IsEnabled = hasNav;
             PreviewNextBtn.IsEnabled = hasNav;
             PreviewCounter.Text = _matches.Count > 0 ? $"{_previewIndex + 1} / {_matches.Count}" : "";
+
+            Dispatcher.UIThread.Post(RenderHighlightBoxes, DispatcherPriority.Render);
+        }
+
+        private void PreviewCanvasHost_SizeChanged(object? sender, SizeChangedEventArgs e) => RenderHighlightBoxes();
+
+        private void RenderHighlightBoxes()
+        {
+            HighlightCanvas.Children.Clear();
+            if (_currentPreviewBoxes.Count == 0 || PreviewImage.Source is not Bitmap bmp) return;
+
+            double cw = HighlightCanvas.Bounds.Width;
+            double ch = HighlightCanvas.Bounds.Height;
+            if (cw <= 0 || ch <= 0 || bmp.PixelSize.Width <= 0 || bmp.PixelSize.Height <= 0) return;
+
+            double scale = Math.Min(cw / bmp.PixelSize.Width, ch / bmp.PixelSize.Height);
+            double drawW = bmp.PixelSize.Width * scale;
+            double drawH = bmp.PixelSize.Height * scale;
+            double offsetX = (cw - drawW) / 2.0;
+            double offsetY = (ch - drawH) / 2.0;
+
+            var fill = new SolidColorBrush(Color.Parse("#448B5CF6"));
+            var stroke = new SolidColorBrush(Color.Parse("#C084FC"));
+
+            foreach (var wb in _currentPreviewBoxes)
+            {
+                var rect = new Rectangle
+                {
+                    Width = Math.Max(4, wb.W * drawW + 4),
+                    Height = Math.Max(4, wb.H * drawH + 4),
+                    Fill = fill,
+                    Stroke = stroke,
+                    StrokeThickness = 1.5,
+                    RadiusX = 3,
+                    RadiusY = 3
+                };
+                Canvas.SetLeft(rect, offsetX + wb.X * drawW - 2);
+                Canvas.SetTop(rect, offsetY + wb.Y * drawH - 2);
+                HighlightCanvas.Children.Add(rect);
+            }
         }
 
         private void NavigatePreview(int delta)
@@ -717,6 +875,7 @@ namespace ImgSeek
         {
             PreviewOverlay.IsVisible = false;
             PreviewImage.Source = null;
+            HighlightCanvas.Children.Clear();
         }
 
         private void ClosePreview_Click(object? sender, RoutedEventArgs e) => ClosePreview();
@@ -739,13 +898,50 @@ namespace ImgSeek
             if (!string.IsNullOrEmpty(PreviewPath.Text)) OpenFile(PreviewPath.Text);
         }
 
+        // ── Index Settings Modal ─────────────────────────────────────────────────
+        private void OpenIndexSettings_Click(object? sender, RoutedEventArgs e)
+        {
+            RefreshIndexStats();
+            IndexModalOverlay.IsVisible = true;
+        }
+
+        private void RefreshIndexStats()
+        {
+            var stats = OcrCacheStore.Instance.GetStats();
+            double mb = stats.DbSizeBytes / (1024.0 * 1024.0);
+            StatsCountText.Text = $"Indexed files: {stats.IndexedCount:N0}";
+            StatsSizeText.Text = $"Database size: {mb:F2} MB";
+            StatsPathText.Text = stats.DbPath;
+
+            string modelsDir = Path.Combine(Path.GetDirectoryName(stats.DbPath) ?? "", "models");
+            bool hasOnnx = Directory.Exists(modelsDir) && Directory.GetFiles(modelsDir, "*.onnx").Length > 0;
+            OnnxStatusText.Text = hasOnnx
+                ? $"Visual CLIP ONNX model detected in {modelsDir}"
+                : $"Optional visual search: drop a CLIP *.onnx model into {modelsDir} to enable text-free photo search.";
+        }
+
+        private void PruneCache_Click(object? sender, RoutedEventArgs e)
+        {
+            int removed = OcrCacheStore.Instance.PruneMissingFiles();
+            RefreshIndexStats();
+            ShowMsg($"Pruned {removed} missing file(s) from index.", error: false);
+        }
+
+        private void ClearCache_Click(object? sender, RoutedEventArgs e)
+        {
+            OcrCacheStore.Instance.ClearCache();
+            RefreshIndexStats();
+            ShowMsg("OCR cache cleared.", error: false);
+        }
+
+        private void CloseIndexModal_Click(object? sender, RoutedEventArgs e) => IndexModalOverlay.IsVisible = false;
+        private void IndexModalBackdrop_PointerPressed(object? sender, PointerPressedEventArgs e) => IndexModalOverlay.IsVisible = false;
+        private void IndexModal_PointerPressed(object? sender, PointerPressedEventArgs e) => e.Handled = true;
+
         // reze ma queen 🥀
         private static void OpenFile(string path)
         {
-            try
-            {
-                Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true });
-            }
+            try { Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true }); }
             catch { }
         }
 
@@ -855,6 +1051,7 @@ namespace ImgSeek
                 FolderBox.Text = string.IsNullOrWhiteSpace(FolderBox.Text)
                     ? joined
                     : FolderBox.Text.TrimEnd(';') + ";" + joined;
+                UpdateWatcher();
                 ShowMsg($"Added {validFolders.Count} folder(s) via drag & drop.", error: false);
             }
         }

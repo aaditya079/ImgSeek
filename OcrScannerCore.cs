@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -27,7 +28,7 @@ namespace ImgSeek
         public string? ErrorMessage { get; set; }
     }
 
-    public sealed record ScanMatch(string FilePath, string Snippet);
+    public sealed record ScanMatch(string FilePath, string Snippet, List<WordBox> MatchedBoxes, long MtimeTicks = 0, double Rank = 0);
 
     public class ScanOptions
     {
@@ -41,6 +42,12 @@ namespace ImgSeek
 
     public static class OcrScannerCore
     {
+        public static readonly HashSet<string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase)
+            { ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".pdf" };
+
+        private static readonly HashSet<string> IgnoredDirNames = new(StringComparer.OrdinalIgnoreCase)
+            { ".git", "node_modules", "bin", "obj", ".vs", "__pycache__" };
+
         private static List<(string Label, string[] Terms)> ParseQueryClauses(string searchTerm, bool matchAllKeywords)
         {
             var rawClauses = searchTerm.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -77,6 +84,127 @@ namespace ImgSeek
             if (lo > 0) raw = "…" + raw;
             if (hi < text.Length) raw += "…";
             return raw;
+        }
+
+        private static List<WordBox> FilterMatchedWordBoxes(string wordsJson, string[] terms, bool caseSensitive, Regex? regex)
+        {
+            var matched = new List<WordBox>();
+            if (string.IsNullOrWhiteSpace(wordsJson) || wordsJson == "[]") return matched;
+
+            try
+            {
+                var all = JsonSerializer.Deserialize<List<WordBox>>(wordsJson);
+                if (all == null) return matched;
+                var cmp = caseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+
+                foreach (var wb in all)
+                {
+                    if (regex != null)
+                    {
+                        if (regex.IsMatch(wb.Text)) matched.Add(wb);
+                        continue;
+                    }
+                    foreach (var t in terms)
+                    {
+                        if (wb.Text.Contains(t, cmp) || t.Contains(wb.Text, cmp))
+                        {
+                            matched.Add(wb);
+                            break;
+                        }
+                    }
+                }
+            }
+            catch { }
+            return matched;
+        }
+
+        private static IEnumerable<string> EnumerateSupportedFiles(string rootDir, CancellationToken ct)
+        {
+            var stack = new Stack<string>();
+            stack.Push(rootDir);
+            while (stack.Count > 0)
+            {
+                ct.ThrowIfCancellationRequested();
+                string dir = stack.Pop();
+
+                string[] files;
+                try { files = Directory.GetFiles(dir); }
+                catch { continue; }
+
+                foreach (var f in files)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (SupportedExtensions.Contains(Path.GetExtension(f)))
+                        yield return f;
+                }
+
+                string[] subDirs;
+                try { subDirs = Directory.GetDirectories(dir); }
+                catch { continue; }
+
+                foreach (var sd in subDirs)
+                {
+                    string name = Path.GetFileName(sd);
+                    if (!IgnoredDirNames.Contains(name))
+                        stack.Push(sd);
+                }
+            }
+        }
+
+        public static Dictionary<string, List<ScanMatch>> SearchCachedInstant(
+            string folderInput,
+            string searchTerm,
+            ScanOptions options)
+        {
+            var results = new Dictionary<string, List<ScanMatch>>(StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrWhiteSpace(searchTerm) || options.UseRegex) return results;
+
+            var dirs = folderInput.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var clauses = ParseQueryClauses(searchTerm, options.MatchAllKeywords);
+            var cmp = options.CaseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+
+            foreach (var (label, subTerms) in clauses)
+            {
+                if (subTerms.Length == 0) continue;
+                var candidates = OcrCacheStore.Instance.QueryFts(dirs, subTerms[0], 500);
+                var list = new List<ScanMatch>();
+                foreach (var c in candidates)
+                {
+                    if (!File.Exists(c.FilePath)) continue;
+                    bool allMatch = true;
+                    int firstIdx = -1;
+                    int firstLen = 0;
+                    foreach (var kw in subTerms)
+                    {
+                        int idx = c.Text.IndexOf(kw, cmp);
+                        if (idx < 0) { allMatch = false; break; }
+                        if (firstIdx < 0) { firstIdx = idx; firstLen = kw.Length; }
+                    }
+                    if (!allMatch) continue;
+
+                    string snip = ExtractSnippet(c.Text, firstIdx, firstLen);
+                    var boxes = FilterMatchedWordBoxes(c.WordsJson, subTerms, options.CaseSensitive, null);
+                    list.Add(new ScanMatch(c.FilePath, snip, boxes, c.MtimeTicks, c.Rank));
+                }
+                if (list.Count > 0) results[label] = list;
+            }
+            return results;
+        }
+
+        public static async Task IndexSingleFileAsync(string fullPath, string? languageTag, CancellationToken ct)
+        {
+            if (!File.Exists(fullPath) || !SupportedExtensions.Contains(Path.GetExtension(fullPath))) return;
+            string langKey = string.IsNullOrWhiteSpace(languageTag) ? "default" : languageTag.Trim();
+            var fi = new FileInfo(fullPath);
+
+            if (OcrCacheStore.Instance.TryGetOcrEntry(fullPath, langKey, fi.Length, fi.LastWriteTimeUtc.Ticks, out _, out _))
+                return;
+
+            var (text, boxes) = Path.GetExtension(fullPath).Equals(".pdf", StringComparison.OrdinalIgnoreCase)
+                ? (await ExtractPdfTextAsync(fullPath, languageTag, ct), new List<WordBox>())
+                : await RecognizeTextWithBoxesAsync(fullPath, languageTag, ct);
+
+            OcrCacheStore.Instance.UpsertOcrEntry(fullPath, langKey, fi.Length, fi.LastWriteTimeUtc.Ticks, text, boxes);
         }
 
         public static async Task<Dictionary<string, List<string>>> RunScanAsync(
@@ -123,9 +251,6 @@ namespace ImgSeek
                 }
             }
 
-            var extensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-                { ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".pdf" };
-
             var allImages = new List<string>();
             var dirs = imageDir.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
@@ -134,12 +259,7 @@ namespace ImgSeek
                 if (!Directory.Exists(dir))
                     throw new DirectoryNotFoundException($"Directory not found: {dir}");
 
-                foreach (var file in Directory.GetFiles(dir, "*.*", SearchOption.AllDirectories))
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (extensions.Contains(Path.GetExtension(file)))
-                        allImages.Add(file);
-                }
+                allImages.AddRange(EnumerateSupportedFiles(dir, cancellationToken));
             }
 
             if (allImages.Count == 0) return matches;
@@ -147,9 +267,7 @@ namespace ImgSeek
             Regex? regex = null;
             if (options.UseRegex)
             {
-                var regexOptions = options.CaseSensitive
-                    ? RegexOptions.None
-                    : RegexOptions.IgnoreCase;
+                var regexOptions = options.CaseSensitive ? RegexOptions.None : RegexOptions.IgnoreCase;
                 regex = new Regex(searchTerm, regexOptions, TimeSpan.FromMilliseconds(500));
             }
 
@@ -180,17 +298,22 @@ namespace ImgSeek
                         string fullPath = Path.GetFullPath(imgPath);
                         var fi = new FileInfo(fullPath);
                         string ocrText;
+                        string wordsJson;
 
-                        if (!options.BypassCache && OcrCacheStore.Instance.TryGetOcrText(fullPath, langKey, fi.Length, fi.LastWriteTimeUtc.Ticks, out string cached))
+                        if (!options.BypassCache && OcrCacheStore.Instance.TryGetOcrEntry(fullPath, langKey, fi.Length, fi.LastWriteTimeUtc.Ticks, out string cachedText, out string cachedWords))
                         {
-                            ocrText = cached;
+                            ocrText = cachedText;
+                            wordsJson = cachedWords;
                         }
                         else
                         {
-                            ocrText = Path.GetExtension(fullPath).Equals(".pdf", StringComparison.OrdinalIgnoreCase)
-                                ? await ExtractPdfTextAsync(fullPath, options.LanguageTag, cancellationToken)
-                                : await RecognizeTextAsync(fullPath, options.LanguageTag, cancellationToken);
-                            OcrCacheStore.Instance.UpsertOcrText(fullPath, langKey, fi.Length, fi.LastWriteTimeUtc.Ticks, ocrText);
+                            var (extracted, boxes) = Path.GetExtension(fullPath).Equals(".pdf", StringComparison.OrdinalIgnoreCase)
+                                ? (await ExtractPdfTextAsync(fullPath, options.LanguageTag, cancellationToken), new List<WordBox>())
+                                : await RecognizeTextWithBoxesAsync(fullPath, options.LanguageTag, cancellationToken);
+
+                            ocrText = extracted;
+                            wordsJson = boxes.Count > 0 ? JsonSerializer.Serialize(boxes) : "[]";
+                            OcrCacheStore.Instance.UpsertOcrEntry(fullPath, langKey, fi.Length, fi.LastWriteTimeUtc.Ticks, ocrText, boxes);
                         }
 
                         // reze ma queen 🥀
@@ -200,11 +323,12 @@ namespace ImgSeek
                             if (m.Success)
                             {
                                 string snip = ExtractSnippet(ocrText, m.Index, m.Length);
+                                var boxes = FilterMatchedWordBoxes(wordsJson, Array.Empty<string>(), options.CaseSensitive, regex);
                                 lock (matches)
                                 {
                                     if (!matches.ContainsKey(searchTerm))
                                         matches[searchTerm] = new List<ScanMatch>();
-                                    matches[searchTerm].Add(new ScanMatch(fullPath, snip));
+                                    matches[searchTerm].Add(new ScanMatch(fullPath, snip, boxes, fi.LastWriteTimeUtc.Ticks));
                                 }
                                 progress.Report(new ScanProgress { Current = thisIndex, Total = total, CurrentFile = name, IsMatch = true, MatchPath = fullPath });
                             }
@@ -228,11 +352,12 @@ namespace ImgSeek
                                 {
                                     matchedAny = true;
                                     string snip = ExtractSnippet(ocrText, firstIdx, firstLen);
+                                    var boxes = FilterMatchedWordBoxes(wordsJson, subTerms, options.CaseSensitive, null);
                                     lock (matches)
                                     {
                                         if (!matches.ContainsKey(label))
                                             matches[label] = new List<ScanMatch>();
-                                        matches[label].Add(new ScanMatch(fullPath, snip));
+                                        matches[label].Add(new ScanMatch(fullPath, snip, boxes, fi.LastWriteTimeUtc.Ticks));
                                     }
                                 }
                             }
@@ -269,21 +394,15 @@ namespace ImgSeek
                 {
                     ct.ThrowIfCancellationRequested();
                     if (!string.IsNullOrWhiteSpace(page.Text))
-                    {
                         sb.AppendLine(page.Text);
-                    }
                 }
             }
-            catch
-            {
-                // Fall through to OCR on Windows if PDF text layer fails
-            }
+            catch { }
 
             string extracted = sb.ToString().Trim();
             if (!string.IsNullOrEmpty(extracted)) return extracted;
 
 #if WINDOWS
-            // Scanned PDF fallback via Windows.Data.Pdf + Windows.Media.Ocr
             try
             {
                 var file = await StorageFile.GetFileFromPathAsync(fullPath);
@@ -330,21 +449,34 @@ namespace ImgSeek
         }
 #endif
 
-        private static async Task<string> RecognizeTextAsync(string fullPath, string? languageTag, CancellationToken ct)
+        private static async Task<(string Text, List<WordBox> Boxes)> RecognizeTextWithBoxesAsync(string fullPath, string? languageTag, CancellationToken ct)
         {
+            var boxes = new List<WordBox>();
 #if WINDOWS
             var storageFile = await StorageFile.GetFileFromPathAsync(fullPath);
             using var stream = await storageFile.OpenAsync(FileAccessMode.Read);
             var decoder = await BitmapDecoder.CreateAsync(stream);
             var bitmap = await decoder.GetSoftwareBitmapAsync();
+            double pw = bitmap.PixelWidth > 0 ? bitmap.PixelWidth : 1;
+            double ph = bitmap.PixelHeight > 0 ? bitmap.PixelHeight : 1;
+
             var engine = CreateWindowsOcrEngine(languageTag);
             var result = await engine.RecognizeAsync(bitmap);
-            return result.Text ?? "";
+
+            foreach (var line in result.Lines)
+            {
+                foreach (var word in line.Words)
+                {
+                    var r = word.BoundingRect;
+                    boxes.Add(new WordBox(word.Text, r.X / pw, r.Y / ph, r.Width / pw, r.Height / ph));
+                }
+            }
+            return (result.Text ?? "", boxes);
 #else
             if (OperatingSystem.IsMacOS())
             {
                 string? visionText = await TryMacOsVisionOcrAsync(fullPath, languageTag, ct);
-                if (visionText != null) return visionText;
+                if (visionText != null) return (visionText, boxes);
             }
 
             var psi = new ProcessStartInfo
@@ -374,7 +506,7 @@ namespace ImgSeek
             {
                 throw new InvalidOperationException($"Tesseract language pack '{languageTag}' is not installed.");
             }
-            return proc.ExitCode == 0 ? stdout : "";
+            return (proc.ExitCode == 0 ? stdout : "", boxes);
 #endif
         }
 
@@ -450,7 +582,7 @@ print(lines.joined(separator: ""\n""))
                 firstGroup = false;
 
                 groupsJson.Append('"').Append(EscJs(kvp.Key)).Append("\":{");
-                
+
                 var uris = new StringBuilder("[");
                 var paths = new StringBuilder("[");
                 for (int i = 0; i < kvp.Value.Count; i++)
@@ -504,7 +636,7 @@ print(lines.joined(separator: ""\n""))
             h.AppendLine(".lb-x{position:fixed;top:18px;right:26px;font-size:34px;color:#fff;cursor:pointer;opacity:.7}.lb-x:hover{opacity:1}");
             h.AppendLine(".lb-p{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#161b22cc;backdrop-filter:blur(6px);padding:8px 18px;border-radius:8px;font-size:.8rem;color:#c084fc;max-width:90vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}");
             h.AppendLine("</style></head><body>");
-            h.AppendLine($"<div class=\"header\"><h1>ImgSeek &mdash; <span>&quot;{th}&quot;</span></h1><p>Found {cnt} matching image{mw} using Windows OCR</p></div>");
+            h.AppendLine($"<div class=\"header\"><h1>ImgSeek &mdash; <span>&quot;{th}&quot;</span></h1><p>Found {cnt} matching file{mw} using offline OCR</p></div>");
             h.AppendLine($"<div class=\"toolbar\"><button class=\"btn btn-copy\" onclick=\"copyAll()\">&#128190; Copy All Photos</button><button class=\"btn btn-dl\" onclick=\"downloadAll()\">&#128229; Download All</button><button class=\"btn btn-paths\" id=\"btnP\" onclick=\"togglePaths()\">&#128196; Show File Paths</button><span class=\"badge\">{cnt} match{me}</span></div>");
             h.AppendLine("<div class=\"panel\" id=\"panel\"><textarea id=\"ptxt\" readonly></textarea></div>");
             h.AppendLine("<div id=\"sections\"></div>");
@@ -522,7 +654,7 @@ print(lines.joined(separator: ""\n""))
             h.AppendLine("  if(group.uris.length === 0) continue;");
             h.AppendLine("  var sec = document.createElement('div'); sec.className='section';");
             h.AppendLine("  var header = document.createElement('h2'); header.className='section-header';");
-            h.AppendLine("  header.innerHTML = '🔑 Keyword: <span>' + escHtml(groupName) + '</span> <span class=\"section-count\">(' + group.uris.length + ' match' + (group.uris.length===1?'':'es') + ')</span>';");
+            h.AppendLine("  header.innerHTML = 'Keyword: <span>' + escHtml(groupName) + '</span> <span class=\"section-count\">(' + group.uris.length + ' match' + (group.uris.length===1?'':'es') + ')</span>';");
             h.AppendLine("  sec.appendChild(header);");
             h.AppendLine("  var grid = document.createElement('div'); grid.className='grid';");
             h.AppendLine("  group.uris.forEach(function(uri,i){");
@@ -556,8 +688,6 @@ print(lines.joined(separator: ""\n""))
         {
             var sb = new StringBuilder();
             sb.AppendLine("@echo off\nchcp 65001 >nul\ntitle ImgSeek - Copy matched photos");
-            
-            // Sanitize search term to prevent batch file command injection
             string safeSearchTerm = searchTerm.Replace("\"", "").Replace("%", "%%").Replace("&", "^&");
             sb.AppendLine($"echo Found {matches.Count} photo(s) matching \"{safeSearchTerm}\".\necho.");
             sb.AppendLine("set /p \"DEST=Enter destination folder to copy photos into: \"\necho.");
@@ -565,7 +695,6 @@ print(lines.joined(separator: ""\n""))
             sb.AppendLine($"echo Copying {matches.Count} file(s)...\necho.");
             foreach (var p in matches)
             {
-                // Sanitize match paths to prevent quote escaping/injection
                 string safePath = p.Replace("\"", "").Replace("%", "%%");
                 sb.AppendLine($"copy /Y \"{safePath}\" \"%DEST%\\\"");
             }

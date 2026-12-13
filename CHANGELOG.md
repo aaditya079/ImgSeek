@@ -2,6 +2,15 @@
 
 All notable changes to **ImgSeek** are documented in this file.
 
+## [3.2.0] - 2026-12-13
+
+### Added
+- **SQLite FTS5 (`tokenize='trigram'`) Instant Search**: debounced search-as-you-type against indexed folders with BM25 relevance ranking.
+- **Lightbox Word Bounding-Box Highlighting**: highlights matched words directly on the preview image (`Windows.Media.Ocr` bounding rects).
+- **Live Folder Watch (`FolderWatchService`) & System Tray**: debounced `FileSystemWatcher` (`64KB` buffer) auto-indexes new/modified files in the background, plus `TrayIcon` menu.
+- **Type, Date & Sort Controls**: filter by `All Types` / `Images` / `PDFs`, `Any Date` / `Last 7 Days` / `Last 30 Days`, and sort by `Relevance`, `Newest First`, or `Name A-Z`.
+- **Index & Cache Manager Modal**: view `index.db` size & indexed count, **Prune Missing**, **Clear Cache**, ignored folder rules, and optional CLIP ONNX model status.
+
 ## [3.1.0] - 2026-12-13
 
 ### Added

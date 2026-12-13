@@ -4,7 +4,7 @@
 
 <div align="center">
 
-[![Download ImgSeek](https://img.shields.io/badge/Download-ImgSeek%20(v3.1.0)-8B5CF6?style=for-the-badge)](https://github.com/aaditya079/ImgSeek/releases/latest)
+[![Download ImgSeek](https://img.shields.io/badge/Download-ImgSeek%20(v3.2.0)-8B5CF6?style=for-the-badge)](https://github.com/aaditya079/ImgSeek/releases/latest)
 [![Platforms](https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-0F172A?style=for-the-badge)](https://github.com/aaditya079/ImgSeek)
 [![Offline](https://img.shields.io/badge/100%25%20Offline-Local%20OCR-10B981?style=for-the-badge)](https://github.com/aaditya079/ImgSeek)
 

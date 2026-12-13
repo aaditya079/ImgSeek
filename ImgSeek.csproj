@@ -14,7 +14,7 @@
     <ApplicationIcon>imgseek_icon.ico</ApplicationIcon>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
-    <Version>3.1.0</Version>
+    <Version>3.2.0</Version>
     <Authors>Aaditya Srinivasan (aaditya079)</Authors>
     <Product>ImgSeek</Product>
     <Description>Cross-platform offline OCR image search utility (GUI &amp; CLI)</Description>

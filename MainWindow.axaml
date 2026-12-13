@@ -31,6 +31,7 @@
         <StreamGeometry x:Key="IconGlobe">M12,2 A10,10 0 1,0 12,22 A10,10 0 1,0 12,2 Z M2,12 H22 M12,2 A15.3,15.3 0 0,1 16,12 A15.3,15.3 0 0,1 12,22 A15.3,15.3 0 0,1 8,12 A15.3,15.3 0 0,1 12,2 Z</StreamGeometry>
         <StreamGeometry x:Key="IconChevronLeft">M15,18 L9,12 L15,6</StreamGeometry>
         <StreamGeometry x:Key="IconChevronRight">M9,18 L15,12 L9,6</StreamGeometry>
+        <StreamGeometry x:Key="IconSettings">M12,15 A3,3 0 1,0 12,9 A3,3 0 1,0 12,15 Z M19.4,15 A1.65,1.65 0 0,0 19.73,16.82 L19.79,16.88 A2,2 0 0,1 16.96,19.71 L16.9,19.65 A1.65,1.65 0 0,0 15.08,19.98 A1.65,1.65 0 0,0 14,21.5 V21.66 A2,2 0 0,1 10,21.66 V21.5 A1.65,1.65 0 0,0 8.92,19.98 A1.65,1.65 0 0,0 7.1,19.65 L7.04,19.71 A2,2 0 0,1 4.21,16.88 L4.27,16.82 A1.65,1.65 0 0,0 4.6,15 A1.65,1.65 0 0,0 3.08,13.92 H2.92 A2,2 0 0,1 2.92,9.92 H3.08 A1.65,1.65 0 0,0 4.6,8.84 A1.65,1.65 0 0,0 4.27,7.02 L4.21,6.96 A2,2 0 0,1 7.04,4.13 L7.1,4.19 A1.65,1.65 0 0,0 8.92,3.86 A1.65,1.65 0 0,0 10,2.34 V2.18 A2,2 0 0,1 14,2.18 V2.34 A1.65,1.65 0 0,0 15.08,3.86 A1.65,1.65 0 0,0 16.9,4.19 L16.96,4.13 A2,2 0 0,1 19.79,6.96 L19.73,7.02 A1.65,1.65 0 0,0 19.4,8.84 A1.65,1.65 0 0,0 20.92,9.92 H21.08 A2,2 0 0,1 21.08,13.92 H20.92 A1.65,1.65 0 0,0 19.4,15 Z</StreamGeometry>
     </Window.Resources>
 
     <Window.Styles>
@@ -164,11 +165,19 @@
                     </StackPanel>
                 </StackPanel>
 
-                <Border DockPanel.Dock="Right" VerticalAlignment="Center" HorizontalAlignment="Right"
-                        Background="{StaticResource BgSurface}" CornerRadius="6" Padding="10,5"
-                        BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1">
-                    <TextBlock Text="v3.1.0 · Cached + PDF" Foreground="{StaticResource TextSecondary}" FontSize="11.5" FontWeight="SemiBold"/>
-                </Border>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" HorizontalAlignment="Right">
+                    <Button Click="OpenIndexSettings_Click" Classes="BtnBase" Height="32" Padding="12,0"
+                            ToolTip.Tip="Index Manager, Cache &amp; Watch Status">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Path Data="{StaticResource IconSettings}" Stroke="{StaticResource TextSecondary}" StrokeThickness="1.8" Width="13" Height="13" Stretch="Uniform"/>
+                            <TextBlock Text="Index" FontSize="12" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Border Background="{StaticResource BgSurface}" CornerRadius="6" Padding="10,5"
+                            BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1">
+                        <TextBlock Text="v3.2.0 · FTS5 + Live" Foreground="{StaticResource TextSecondary}" FontSize="11.5" FontWeight="SemiBold"/>
+                    </Border>
+                </StackPanel>
             </DockPanel>
         </Border>
 
@@ -239,12 +248,30 @@
                     </Button>
                 </Grid>
 
-                <!-- Options Row -->
+                <!-- Options & Filters Row -->
                 <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <ComboBox x:Name="TypeFilterBox" SelectedIndex="0" Width="105" Height="30" FontSize="12" SelectionChanged="FilterOrSort_Changed">
+                            <ComboBoxItem Content="All Types"/>
+                            <ComboBoxItem Content="Images"/>
+                            <ComboBoxItem Content="PDFs"/>
+                        </ComboBox>
+                        <ComboBox x:Name="DateFilterBox" SelectedIndex="0" Width="110" Height="30" FontSize="12" SelectionChanged="FilterOrSort_Changed">
+                            <ComboBoxItem Content="Any Date"/>
+                            <ComboBoxItem Content="Last 7 Days"/>
+                            <ComboBoxItem Content="Last 30 Days"/>
+                        </ComboBox>
+                        <ComboBox x:Name="SortBox" SelectedIndex="0" Width="118" Height="30" FontSize="12" SelectionChanged="FilterOrSort_Changed">
+                            <ComboBoxItem Content="Relevance"/>
+                            <ComboBoxItem Content="Newest First"/>
+                            <ComboBoxItem Content="Name A-Z"/>
+                        </ComboBox>
+                    </StackPanel>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <CheckBox x:Name="CaseSensitiveCheck" Content="Match Case" Classes="SleekCheck"/>
                         <CheckBox x:Name="RegexCheck" Content="Use Regex" Classes="SleekCheck"/>
                         <CheckBox x:Name="MatchAllCheck" Content="Match All Keywords (AND)" Classes="SleekCheck"/>
+                        <CheckBox x:Name="AutoWatchCheck" Content="Live Watch" IsChecked="True" Classes="SleekCheck" Checked="AutoWatch_Changed" Unchecked="AutoWatch_Changed"/>
                     </StackPanel>
                 </DockPanel>
 
@@ -385,7 +412,10 @@
                     </DockPanel>
 
                     <Border Grid.Row="1" Background="#070B14" Margin="16,0" CornerRadius="8" BorderBrush="#FFFFFF10" BorderThickness="1" ClipToBounds="True">
-                        <Image x:Name="PreviewImage" Stretch="Uniform" Margin="8"/>
+                        <Grid x:Name="PreviewCanvasHost" SizeChanged="PreviewCanvasHost_SizeChanged">
+                            <Image x:Name="PreviewImage" Stretch="Uniform" Margin="8"/>
+                            <Canvas x:Name="HighlightCanvas" IsHitTestVisible="False" Margin="8"/>
+                        </Grid>
                     </Border>
 
                     <DockPanel Grid.Row="2" Margin="16,12,16,16">
@@ -416,6 +446,38 @@
                         </StackPanel>
                     </DockPanel>
                 </Grid>
+            </Border>
+        </Grid>
+
+        <!-- ══════════════════ INDEX SETTINGS MODAL ══════════════════ -->
+        <Grid x:Name="IndexModalOverlay" Grid.RowSpan="6" Background="#D9050811" IsVisible="False"
+              PointerPressed="IndexModalBackdrop_PointerPressed">
+            <Border Width="480" VerticalAlignment="Center" HorizontalAlignment="Center"
+                    Background="#0F172A" CornerRadius="12" Padding="24"
+                    BorderBrush="#FFFFFF22" BorderThickness="1"
+                    PointerPressed="IndexModal_PointerPressed">
+                <StackPanel Spacing="14">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Click="CloseIndexModal_Click" Classes="InlineClearBtn">
+                            <Path Data="{StaticResource IconClose}" Stroke="#CBD5E1" StrokeThickness="2" Width="12" Height="12" Stretch="Uniform"/>
+                        </Button>
+                        <TextBlock Text="Index &amp; Cache Manager" Foreground="{StaticResource TextPrimary}" FontSize="16" FontWeight="Bold"/>
+                    </DockPanel>
+                    <Border Background="#070B14" CornerRadius="8" Padding="14" BorderBrush="#FFFFFF12" BorderThickness="1">
+                        <StackPanel Spacing="6">
+                            <TextBlock x:Name="StatsCountText" Foreground="{StaticResource TextPrimary}" FontSize="13" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="StatsSizeText" Foreground="{StaticResource TextSecondary}" FontSize="12"/>
+                            <TextBlock x:Name="StatsPathText" Foreground="{StaticResource TextPlaceholder}" FontSize="11" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Text="Ignored folders: .git, node_modules, bin, obj, .vs, __pycache__"
+                               Foreground="{StaticResource TextSecondary}" FontSize="12"/>
+                    <TextBlock x:Name="OnnxStatusText" Foreground="{StaticResource TextSecondary}" FontSize="12" TextWrapping="Wrap"/>
+                    <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,6,0,0">
+                        <Button Content="Prune Missing" Click="PruneCache_Click" Classes="BtnBase" Height="36"/>
+                        <Button Content="Clear Cache" Click="ClearCache_Click" Classes="BtnDanger" Height="36"/>
+                    </StackPanel>
+                </StackPanel>
             </Border>
         </Grid>
     </Grid>
