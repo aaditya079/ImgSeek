@@ -1,0 +1,66 @@
+name: Release Cross-Platform Binaries
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            tfm: net8.0-windows10.0.19041.0
+            rid: win-x64
+            archive: ImgSeek-win-x64.zip
+          - os: macos-latest
+            tfm: net8.0
+            rid: osx-arm64
+            archive: ImgSeek-macos-arm64.tar.gz
+          - os: macos-latest
+            tfm: net8.0
+            rid: osx-x64
+            archive: ImgSeek-macos-x64.tar.gz
+          - os: ubuntu-latest
+            tfm: net8.0
+            rid: linux-x64
+            archive: ImgSeek-linux-x64.tar.gz
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Publish single-file binary
+        run: dotnet publish ImgSeek.csproj -f ${{ matrix.tfm }} -c Release -r ${{ matrix.rid }} --self-contained true -o out
+
+      - name: Package Windows artifacts
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          Copy-Item out\ImgSeek.exe ImgSeek.exe
+          Compress-Archive -Path out\* -DestinationPath ${{ matrix.archive }}
+
+      - name: Package macOS/Linux artifacts
+        if: matrix.os != 'windows-latest'
+        run: |
+          chmod +x out/ImgSeek
+          tar -czf ${{ matrix.archive }} -C out .
+
+      - name: Upload to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ matrix.archive }}
+            ${{ matrix.os == 'windows-latest' && 'ImgSeek.exe' || '' }}
