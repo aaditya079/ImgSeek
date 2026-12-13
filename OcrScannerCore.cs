@@ -4,9 +4,11 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 #if WINDOWS
+using Windows.Data.Pdf;
 using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
 using Windows.Storage;
@@ -25,6 +27,8 @@ namespace ImgSeek
         public string? ErrorMessage { get; set; }
     }
 
+    public sealed record ScanMatch(string FilePath, string Snippet);
+
     public class ScanOptions
     {
         public bool CaseSensitive { get; set; }
@@ -32,6 +36,7 @@ namespace ImgSeek
         public string? LanguageTag { get; set; }
         public int MaxDegreeOfParallelism { get; set; } = Environment.ProcessorCount;
         public bool MatchAllKeywords { get; set; }
+        public bool BypassCache { get; set; }
     }
 
     public static class OcrScannerCore
@@ -63,6 +68,17 @@ namespace ImgSeek
             return clauses;
         }
 
+        private static string ExtractSnippet(string text, int matchIndex, int matchLength, int radius = 48)
+        {
+            if (string.IsNullOrEmpty(text) || matchIndex < 0) return "";
+            int lo = Math.Max(0, matchIndex - radius);
+            int hi = Math.Min(text.Length, matchIndex + matchLength + radius);
+            string raw = Regex.Replace(text.Substring(lo, hi - lo), @"\s+", " ").Trim();
+            if (lo > 0) raw = "…" + raw;
+            if (hi < text.Length) raw += "…";
+            return raw;
+        }
+
         public static async Task<Dictionary<string, List<string>>> RunScanAsync(
             string imageDir,
             string searchTerm,
@@ -70,31 +86,49 @@ namespace ImgSeek
             IProgress<ScanProgress> progress,
             CancellationToken cancellationToken)
         {
+            var detailed = await RunScanWithSnippetsAsync(imageDir, searchTerm, options, progress, cancellationToken);
+            var flat = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kvp in detailed)
+            {
+                var paths = new List<string>(kvp.Value.Count);
+                foreach (var m in kvp.Value) paths.Add(m.FilePath);
+                flat[kvp.Key] = paths;
+            }
+            return flat;
+        }
+
+        public static async Task<Dictionary<string, List<ScanMatch>>> RunScanWithSnippetsAsync(
+            string imageDir,
+            string searchTerm,
+            ScanOptions options,
+            IProgress<ScanProgress> progress,
+            CancellationToken cancellationToken)
+        {
             // reze ma queen 🥀
-            var matches = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            var matches = new Dictionary<string, List<ScanMatch>>(StringComparer.OrdinalIgnoreCase);
             var clauses = options.UseRegex
                 ? new List<(string Label, string[] Terms)>()
                 : ParseQueryClauses(searchTerm, options.MatchAllKeywords);
 
             if (options.UseRegex)
             {
-                matches[searchTerm] = new List<string>();
+                matches[searchTerm] = new List<ScanMatch>();
             }
             else
             {
                 foreach (var (label, _) in clauses)
                 {
                     if (!matches.ContainsKey(label))
-                        matches[label] = new List<string>();
+                        matches[label] = new List<ScanMatch>();
                 }
             }
 
             var extensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-                { ".png", ".jpg", ".jpeg", ".webp", ".bmp" };
+                { ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".pdf" };
 
             var allImages = new List<string>();
             var dirs = imageDir.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            
+
             foreach (var dir in dirs)
             {
                 if (!Directory.Exists(dir))
@@ -110,19 +144,18 @@ namespace ImgSeek
 
             if (allImages.Count == 0) return matches;
 
-            // Prepare search term matching helper
-            System.Text.RegularExpressions.Regex? regex = null;
-            string termLower = searchTerm.ToLower();
+            Regex? regex = null;
             if (options.UseRegex)
             {
                 var regexOptions = options.CaseSensitive
-                    ? System.Text.RegularExpressions.RegexOptions.None
-                    : System.Text.RegularExpressions.RegexOptions.IgnoreCase;
-                regex = new System.Text.RegularExpressions.Regex(searchTerm, regexOptions, TimeSpan.FromMilliseconds(500));
+                    ? RegexOptions.None
+                    : RegexOptions.IgnoreCase;
+                regex = new Regex(searchTerm, regexOptions, TimeSpan.FromMilliseconds(500));
             }
 
             int current = 0;
             int total = allImages.Count;
+            string langKey = string.IsNullOrWhiteSpace(options.LanguageTag) ? "default" : options.LanguageTag.Trim();
 
             // reze ma queen 🥀
             int dop = options.MaxDegreeOfParallelism > 0 ? options.MaxDegreeOfParallelism : Environment.ProcessorCount;
@@ -142,21 +175,36 @@ namespace ImgSeek
                         int thisIndex = Interlocked.Increment(ref current);
                         string name = Path.GetFileName(imgPath);
 
-                        // Initial report for reading progress
                         progress.Report(new ScanProgress { Current = thisIndex, Total = total, CurrentFile = name });
 
                         string fullPath = Path.GetFullPath(imgPath);
-                        string ocrText = await RecognizeTextAsync(fullPath, options.LanguageTag, cancellationToken);
+                        var fi = new FileInfo(fullPath);
+                        string ocrText;
+
+                        if (!options.BypassCache && OcrCacheStore.Instance.TryGetOcrText(fullPath, langKey, fi.Length, fi.LastWriteTimeUtc.Ticks, out string cached))
+                        {
+                            ocrText = cached;
+                        }
+                        else
+                        {
+                            ocrText = Path.GetExtension(fullPath).Equals(".pdf", StringComparison.OrdinalIgnoreCase)
+                                ? await ExtractPdfTextAsync(fullPath, options.LanguageTag, cancellationToken)
+                                : await RecognizeTextAsync(fullPath, options.LanguageTag, cancellationToken);
+                            OcrCacheStore.Instance.UpsertOcrText(fullPath, langKey, fi.Length, fi.LastWriteTimeUtc.Ticks, ocrText);
+                        }
+
                         // reze ma queen 🥀
                         if (options.UseRegex && regex != null)
                         {
-                            if (regex.IsMatch(ocrText))
+                            var m = regex.Match(ocrText);
+                            if (m.Success)
                             {
+                                string snip = ExtractSnippet(ocrText, m.Index, m.Length);
                                 lock (matches)
                                 {
                                     if (!matches.ContainsKey(searchTerm))
-                                        matches[searchTerm] = new List<string>();
-                                    matches[searchTerm].Add(fullPath);
+                                        matches[searchTerm] = new List<ScanMatch>();
+                                    matches[searchTerm].Add(new ScanMatch(fullPath, snip));
                                 }
                                 progress.Report(new ScanProgress { Current = thisIndex, Total = total, CurrentFile = name, IsMatch = true, MatchPath = fullPath });
                             }
@@ -164,24 +212,27 @@ namespace ImgSeek
                         else
                         {
                             bool matchedAny = false;
+                            var comparison = options.CaseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
                             foreach (var (label, subTerms) in clauses)
                             {
                                 bool allSubMatch = true;
+                                int firstIdx = -1;
+                                int firstLen = 0;
                                 foreach (var kw in subTerms)
                                 {
-                                    bool hasKw = options.CaseSensitive
-                                        ? ocrText.Contains(kw)
-                                        : ocrText.Contains(kw, StringComparison.OrdinalIgnoreCase);
-                                    if (!hasKw) { allSubMatch = false; break; }
+                                    int idx = ocrText.IndexOf(kw, comparison);
+                                    if (idx < 0) { allSubMatch = false; break; }
+                                    if (firstIdx < 0) { firstIdx = idx; firstLen = kw.Length; }
                                 }
                                 if (allSubMatch)
                                 {
                                     matchedAny = true;
+                                    string snip = ExtractSnippet(ocrText, firstIdx, firstLen);
                                     lock (matches)
                                     {
                                         if (!matches.ContainsKey(label))
-                                            matches[label] = new List<string>();
-                                        matches[label].Add(fullPath);
+                                            matches[label] = new List<ScanMatch>();
+                                        matches[label].Add(new ScanMatch(fullPath, snip));
                                     }
                                 }
                             }
@@ -208,14 +259,63 @@ namespace ImgSeek
             return matches;
         }
 
-        private static async Task<string> RecognizeTextAsync(string fullPath, string? languageTag, CancellationToken ct)
+        private static async Task<string> ExtractPdfTextAsync(string fullPath, string? languageTag, CancellationToken ct)
         {
-#if WINDOWS
-            var storageFile = await StorageFile.GetFileFromPathAsync(fullPath);
-            using var stream = await storageFile.OpenAsync(FileAccessMode.Read);
-            var decoder = await BitmapDecoder.CreateAsync(stream);
-            var bitmap = await decoder.GetSoftwareBitmapAsync();
+            var sb = new StringBuilder();
+            try
+            {
+                using var doc = UglyToad.PdfPig.PdfDocument.Open(fullPath);
+                foreach (var page in doc.GetPages())
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (!string.IsNullOrWhiteSpace(page.Text))
+                    {
+                        sb.AppendLine(page.Text);
+                    }
+                }
+            }
+            catch
+            {
+                // Fall through to OCR on Windows if PDF text layer fails
+            }
 
+            string extracted = sb.ToString().Trim();
+            if (!string.IsNullOrEmpty(extracted)) return extracted;
+
+#if WINDOWS
+            // Scanned PDF fallback via Windows.Data.Pdf + Windows.Media.Ocr
+            try
+            {
+                var file = await StorageFile.GetFileFromPathAsync(fullPath);
+                var pdfDoc = await PdfDocument.LoadFromFileAsync(file);
+                var engine = CreateWindowsOcrEngine(languageTag);
+                var ocrSb = new StringBuilder();
+                uint maxPages = Math.Min(pdfDoc.PageCount, 25u);
+                for (uint i = 0; i < maxPages; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    using var page = pdfDoc.GetPage(i);
+                    using var memStream = new InMemoryRandomAccessStream();
+                    await page.RenderToStreamAsync(memStream);
+                    var decoder = await BitmapDecoder.CreateAsync(memStream);
+                    var bitmap = await decoder.GetSoftwareBitmapAsync();
+                    var res = await engine.RecognizeAsync(bitmap);
+                    if (!string.IsNullOrWhiteSpace(res.Text)) ocrSb.AppendLine(res.Text);
+                }
+                return ocrSb.ToString();
+            }
+            catch
+            {
+                return "";
+            }
+#else
+            return await Task.FromResult("");
+#endif
+        }
+
+#if WINDOWS
+        private static OcrEngine CreateWindowsOcrEngine(string? languageTag)
+        {
             OcrEngine? engine = null;
             if (!string.IsNullOrEmpty(languageTag))
             {
@@ -225,16 +325,28 @@ namespace ImgSeek
                     engine = OcrEngine.TryCreateFromLanguage(targetLanguage);
                 }
             }
-
             engine ??= OcrEngine.TryCreateFromUserProfileLanguages();
-            if (engine == null)
-            {
-                throw new InvalidOperationException("Could not create Windows OCR engine. Ensure a Windows Language Pack with OCR support is installed.");
-            }
+            return engine ?? throw new InvalidOperationException("Could not create Windows OCR engine. Ensure a Windows Language Pack with OCR support is installed.");
+        }
+#endif
 
+        private static async Task<string> RecognizeTextAsync(string fullPath, string? languageTag, CancellationToken ct)
+        {
+#if WINDOWS
+            var storageFile = await StorageFile.GetFileFromPathAsync(fullPath);
+            using var stream = await storageFile.OpenAsync(FileAccessMode.Read);
+            var decoder = await BitmapDecoder.CreateAsync(stream);
+            var bitmap = await decoder.GetSoftwareBitmapAsync();
+            var engine = CreateWindowsOcrEngine(languageTag);
             var result = await engine.RecognizeAsync(bitmap);
             return result.Text ?? "";
 #else
+            if (OperatingSystem.IsMacOS())
+            {
+                string? visionText = await TryMacOsVisionOcrAsync(fullPath, languageTag, ct);
+                if (visionText != null) return visionText;
+            }
+
             var psi = new ProcessStartInfo
             {
                 FileName = "tesseract",
@@ -265,6 +377,63 @@ namespace ImgSeek
             return proc.ExitCode == 0 ? stdout : "";
 #endif
         }
+
+#if !WINDOWS
+        private const string MacOsVisionSwift = @"
+import Foundation
+import Vision
+import AppKit
+
+guard let path = ProcessInfo.processInfo.environment[""IMGSEEK_IMAGE_PATH""],
+      let nsImage = NSImage(contentsOfFile: path),
+      let cgImage = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+    exit(0)
+}
+let request = VNRecognizeTextRequest()
+request.recognitionLevel = .accurate
+request.usesLanguageCorrection = true
+if let lang = ProcessInfo.processInfo.environment[""IMGSEEK_OCR_LANG""], !lang.isEmpty {
+    request.recognitionLanguages = [lang]
+}
+let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+try? handler.perform([request])
+let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+print(lines.joined(separator: ""\n""))
+";
+
+        private static async Task<string?> TryMacOsVisionOcrAsync(string fullPath, string? languageTag, CancellationToken ct)
+        {
+            if (!File.Exists("/usr/bin/swift")) return null;
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "/usr/bin/swift",
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                psi.ArgumentList.Add("-");
+                psi.Environment["IMGSEEK_IMAGE_PATH"] = fullPath;
+                if (!string.IsNullOrWhiteSpace(languageTag))
+                    psi.Environment["IMGSEEK_OCR_LANG"] = languageTag;
+
+                using var proc = Process.Start(psi);
+                if (proc == null) return null;
+                await proc.StandardInput.WriteAsync(MacOsVisionSwift);
+                proc.StandardInput.Close();
+                string stdout = await proc.StandardOutput.ReadToEndAsync(ct);
+                await proc.WaitForExitAsync(ct);
+                return proc.ExitCode == 0 ? stdout : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+#endif
 
         public static string BuildHtml(Dictionary<string, List<string>> groups, string searchTerm, string copyBatName)
         {

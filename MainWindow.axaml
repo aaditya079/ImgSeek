@@ -167,7 +167,7 @@
                 <Border DockPanel.Dock="Right" VerticalAlignment="Center" HorizontalAlignment="Right"
                         Background="{StaticResource BgSurface}" CornerRadius="6" Padding="10,5"
                         BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1">
-                    <TextBlock Text="v3.0.0 · Cross-Platform" Foreground="{StaticResource TextSecondary}" FontSize="11.5" FontWeight="SemiBold"/>
+                    <TextBlock Text="v3.1.0 · Cached + PDF" Foreground="{StaticResource TextSecondary}" FontSize="11.5" FontWeight="SemiBold"/>
                 </Border>
             </DockPanel>
         </Border>
@@ -240,10 +240,18 @@
                 </Grid>
 
                 <!-- Options Row -->
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <CheckBox x:Name="CaseSensitiveCheck" Content="Match Case" Classes="SleekCheck"/>
-                    <CheckBox x:Name="RegexCheck" Content="Use Regex" Classes="SleekCheck"/>
-                    <CheckBox x:Name="MatchAllCheck" Content="Match All Keywords (AND)" Classes="SleekCheck"/>
+                <DockPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <CheckBox x:Name="CaseSensitiveCheck" Content="Match Case" Classes="SleekCheck"/>
+                        <CheckBox x:Name="RegexCheck" Content="Use Regex" Classes="SleekCheck"/>
+                        <CheckBox x:Name="MatchAllCheck" Content="Match All Keywords (AND)" Classes="SleekCheck"/>
+                    </StackPanel>
+                </DockPanel>
+
+                <!-- Recent Folders Chips -->
+                <StackPanel x:Name="RecentFoldersRow" Orientation="Horizontal" Spacing="8" IsVisible="False">
+                    <TextBlock Text="Recent:" Foreground="{StaticResource TextPlaceholder}" FontSize="12" VerticalAlignment="Center"/>
+                    <StackPanel x:Name="RecentFoldersPanel" Orientation="Horizontal" Spacing="6"/>
                 </StackPanel>
             </StackPanel>
         </Border>
@@ -371,6 +379,8 @@
                                        FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                             <TextBlock x:Name="PreviewPath" Foreground="{StaticResource TextSecondary}"
                                        FontSize="11.5" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                            <TextBlock x:Name="PreviewSnippet" Foreground="#C084FC"
+                                       FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" IsVisible="False"/>
                         </StackPanel>
                     </DockPanel>
 

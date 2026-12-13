@@ -14,7 +14,7 @@
     <ApplicationIcon>imgseek_icon.ico</ApplicationIcon>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
-    <Version>3.0.0</Version>
+    <Version>3.1.0</Version>
     <Authors>Aaditya Srinivasan (aaditya079)</Authors>
     <Product>ImgSeek</Product>
     <Description>Cross-platform offline OCR image search utility (GUI &amp; CLI)</Description>
@@ -27,6 +27,8 @@
     <PackageReference Include="Avalonia.Desktop" Version="11.2.3" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.3" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.3" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
+    <PackageReference Include="PdfPig" Version="0.1.9" />
   </ItemGroup>
 
   <ItemGroup>

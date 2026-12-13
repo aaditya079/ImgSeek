@@ -4,7 +4,7 @@
 
 <div align="center">
 
-[![Download ImgSeek](https://img.shields.io/badge/Download-ImgSeek%20(v3.0.0)-8B5CF6?style=for-the-badge)](https://github.com/aaditya079/ImgSeek/releases/latest)
+[![Download ImgSeek](https://img.shields.io/badge/Download-ImgSeek%20(v3.1.0)-8B5CF6?style=for-the-badge)](https://github.com/aaditya079/ImgSeek/releases/latest)
 [![Platforms](https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-0F172A?style=for-the-badge)](https://github.com/aaditya079/ImgSeek)
 [![Offline](https://img.shields.io/badge/100%25%20Offline-Local%20OCR-10B981?style=for-the-badge)](https://github.com/aaditya079/ImgSeek)
 
@@ -18,7 +18,10 @@ Zero cloud uploads. Zero API keys.
 
 ## Features
 
-- **Cross-Platform Native UI & CLI** — Runs on **Windows 10/11** (native `Windows.Media.Ocr`, zero extra setup), **macOS**, and **Linux** (`tesseract` OCR).
+- **Cross-Platform Native UI & CLI** — Runs on **Windows 10/11** (`Windows.Media.Ocr`), **macOS** (native **Apple Vision** `VNRecognizeTextRequest` + `tesseract` fallback), and **Linux** (`tesseract`).
+- **SQLite OCR Index Cache & Recent Folders** — Caches OCR text in `index.db` keyed by `(path, size, mtime, lang)` for instant repeat searches, plus quick-pick chips for your last 5 scanned folders.
+- **PDF Search & OCR Snippets** — Searches `.pdf` files alongside images (including scanned PDFs on Windows) and shows matched text snippets on cards and in the Quick-Preview Lightbox.
+- **Lazy Thumbnail Decoding & Paging** — Bounded async thumbnail decoding and 60-card section paging keep RAM flat on thousands of matches.
 - **Flexible Query Syntax** — Combine **OR** (`;`, `,`) and **AND** (`&`) operators in the same search, or switch to **Regex** (`500ms` ReDoS timeout protected) and **Match Case**.
 - **In-App Quick-Preview Lightbox** — Click any result card to inspect full-size inside ImgSeek, step through matches with `←` / `→`, copy the path, or open in your default viewer.
 - **Drag & Drop + Multi-Folder** — Drop folders directly onto the window (with live dropzone overlay) or enter multiple `;`-separated paths.

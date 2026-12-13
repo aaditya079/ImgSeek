@@ -22,13 +22,15 @@ namespace ImgSeek
 {
     public partial class MainWindow : Window
     {
-        private readonly List<string> _matches = new();
+        private const int SectionPageSize = 60;
+        private readonly List<ScanMatch> _matches = new();
         private Dictionary<string, List<string>> _lastResults = new();
         private CancellationTokenSource? _cts;
         private string _activeFolder = "";
         private string _activeTerm = "";
         private int _previewIndex = -1;
         private readonly DispatcherTimer _msgTimer = new() { Interval = TimeSpan.FromSeconds(3.5) };
+        private readonly SemaphoreSlim _thumbGate = new(4);
 
         public MainWindow()
         {
@@ -56,6 +58,45 @@ namespace ImgSeek
             AddHandler(DragDrop.DragLeaveEvent, MainWindow_DragLeave);
             AddHandler(DragDrop.DropEvent, MainWindow_Drop);
             AddHandler(KeyDownEvent, Window_KeyDown, RoutingStrategies.Tunnel);
+
+            RefreshRecentFolders();
+        }
+
+        private void RefreshRecentFolders()
+        {
+            RecentFoldersPanel.Children.Clear();
+            List<string> recents;
+            try { recents = OcrCacheStore.Instance.GetRecentFolders(5); }
+            catch { recents = new List<string>(); }
+
+            if (recents.Count == 0)
+            {
+                RecentFoldersRow.IsVisible = false;
+                return;
+            }
+
+            foreach (var folder in recents)
+            {
+                string label = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                if (string.IsNullOrEmpty(label)) label = folder;
+
+                var chip = new Button
+                {
+                    Content = label,
+                    FontSize = 11.5,
+                    Padding = new Thickness(10, 4),
+                    CornerRadius = new CornerRadius(6),
+                    Background = new SolidColorBrush(Color.Parse("#111827")),
+                    Foreground = new SolidColorBrush(Color.Parse("#CBD5E1")),
+                    BorderBrush = new SolidColorBrush(Color.Parse("#24FFFFFF")),
+                    BorderThickness = new Thickness(1),
+                    Cursor = new Cursor(StandardCursorType.Hand)
+                };
+                ToolTip.SetTip(chip, folder);
+                chip.Click += (_, _) => { FolderBox.Text = folder; };
+                RecentFoldersPanel.Children.Add(chip);
+            }
+            RecentFoldersRow.IsVisible = true;
         }
 
         private static void WireClearButton(TextBox tb, Button clearBtn)
@@ -201,13 +242,21 @@ namespace ImgSeek
                 }
                 if (p.IsMatch && p.MatchPath != null)
                 {
-                    if (!_matches.Contains(p.MatchPath)) _matches.Add(p.MatchPath);
+                    if (!_matches.Exists(m => m.FilePath == p.MatchPath))
+                        _matches.Add(new ScanMatch(p.MatchPath, ""));
                     MatchStats.Text = $"{_matches.Count} match{(_matches.Count == 1 ? "" : "es")}";
                 }
             }));
 
             try
             {
+                try
+                {
+                    OcrCacheStore.Instance.RecordRecentFolder(folder);
+                    RefreshRecentFolders();
+                }
+                catch { }
+
                 var options = new ScanOptions
                 {
                     CaseSensitive = CaseSensitiveCheck.IsChecked == true,
@@ -215,8 +264,14 @@ namespace ImgSeek
                     LanguageTag = null,
                     MatchAllKeywords = MatchAllCheck.IsChecked == true
                 };
-                var results = await Task.Run(() => OcrScannerCore.RunScanAsync(folder, term, options, progress, token), token);
-                _lastResults = results;
+                var detailedResults = await Task.Run(() => OcrScannerCore.RunScanWithSnippetsAsync(folder, term, options, progress, token), token);
+                _lastResults = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+                foreach (var kvp in detailedResults)
+                {
+                    var paths = new List<string>(kvp.Value.Count);
+                    foreach (var m in kvp.Value) paths.Add(m.FilePath);
+                    _lastResults[kvp.Key] = paths;
+                }
 
                 ScanProgressBar.Value = 100;
                 ProgressPct.Text = "100%";
@@ -225,11 +280,11 @@ namespace ImgSeek
 
                 ResultsStack.Children.Clear();
                 int totalMatches = 0;
-                foreach (var kvp in results) totalMatches += kvp.Value.Count;
+                foreach (var kvp in detailedResults) totalMatches += kvp.Value.Count;
 
                 if (totalMatches == 0)
                 {
-                    ShowMsg($"No images found containing \"{term}\".", error: false);
+                    ShowMsg($"No images or PDFs found containing \"{term}\".", error: false);
                     EmptyTitle.Text = $"No matches for \"{term}\"";
                     EmptyMsg.Text = "Try a different keyword, disable Match Case, or scan another folder.";
                     EmptyState.IsVisible = true;
@@ -241,15 +296,16 @@ namespace ImgSeek
                     FooterCount.Text = $"{totalMatches} match{(totalMatches == 1 ? "" : "es")}";
 
                     _matches.Clear();
-                    foreach (var kvp in results)
+                    var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var kvp in detailedResults)
                     {
-                        foreach (var path in kvp.Value)
+                        foreach (var m in kvp.Value)
                         {
-                            if (!_matches.Contains(path)) _matches.Add(path);
+                            if (seen.Add(m.FilePath)) _matches.Add(m);
                         }
                     }
 
-                    foreach (var kvp in results)
+                    foreach (var kvp in detailedResults)
                     {
                         if (kvp.Value.Count == 0) continue;
 
@@ -285,9 +341,49 @@ namespace ImgSeek
                         sectionPanel.Children.Add(headerGrid);
 
                         var wrap = new WrapPanel { Orientation = Orientation.Horizontal };
-                        foreach (var path in kvp.Value) AddImageCardToWrap(path, wrap);
+                        var sectionItems = kvp.Value;
+                        int rendered = 0;
 
+                        void RenderNextPage(Button? loadMoreBtn)
+                        {
+                            int end = Math.Min(rendered + SectionPageSize, sectionItems.Count);
+                            for (int i = rendered; i < end; i++)
+                            {
+                                AddImageCardToWrap(sectionItems[i], wrap);
+                            }
+                            rendered = end;
+                            if (loadMoreBtn != null)
+                            {
+                                int remaining = sectionItems.Count - rendered;
+                                if (remaining > 0)
+                                    loadMoreBtn.Content = $"Load {Math.Min(SectionPageSize, remaining)} more ({remaining} remaining)";
+                                else
+                                    sectionPanel.Children.Remove(loadMoreBtn);
+                            }
+                        }
+
+                        RenderNextPage(null);
                         sectionPanel.Children.Add(wrap);
+
+                        if (rendered < sectionItems.Count)
+                        {
+                            int remaining = sectionItems.Count - rendered;
+                            var loadMoreBtn = new Button
+                            {
+                                Content = $"Load {Math.Min(SectionPageSize, remaining)} more ({remaining} remaining)",
+                                Margin = new Thickness(8, 10, 8, 0),
+                                Padding = new Thickness(16, 8),
+                                CornerRadius = new CornerRadius(8),
+                                Background = new SolidColorBrush(Color.Parse("#111827")),
+                                Foreground = new SolidColorBrush(Color.Parse("#E2E8F0")),
+                                BorderBrush = new SolidColorBrush(Color.Parse("#24FFFFFF")),
+                                BorderThickness = new Thickness(1),
+                                Cursor = new Cursor(StandardCursorType.Hand)
+                            };
+                            loadMoreBtn.Click += (_, _) => RenderNextPage(loadMoreBtn);
+                            sectionPanel.Children.Add(loadMoreBtn);
+                        }
+
                         ResultsStack.Children.Add(sectionPanel);
                     }
                 }
@@ -336,15 +432,19 @@ namespace ImgSeek
             ProgressFile.Text = "Cancelling…";
         }
 
-        private void AddImageCardToWrap(string path, WrapPanel parentPanel)
+        private void AddImageCardToWrap(ScanMatch match, WrapPanel parentPanel)
         {
+            string path = match.FilePath;
+            string snippet = match.Snippet;
+            bool isPdf = Path.GetExtension(path).Equals(".pdf", StringComparison.OrdinalIgnoreCase);
+
             var normalBorder = new SolidColorBrush(Color.Parse("#1AFFFFFF"));
             var hoverBorder = new SolidColorBrush(Color.Parse("#8B5CF6"));
             var focusBorder = new SolidColorBrush(Color.Parse("#C084FC"));
 
             var card = new Border
             {
-                Width = 212,
+                Width = 224,
                 Margin = new Thickness(7),
                 CornerRadius = new CornerRadius(12),
                 Background = new SolidColorBrush(Color.Parse("#0F172A")),
@@ -358,13 +458,11 @@ namespace ImgSeek
 
             var sp = new StackPanel();
 
-            var img = new Image { Height = 160, Stretch = Stretch.UniformToFill };
-            try
+            var img = new Image { Height = 152, Stretch = Stretch.UniformToFill };
+            if (!isPdf)
             {
-                using var fs = File.OpenRead(path);
-                img.Source = Bitmap.DecodeToWidth(fs, 220);
+                _ = LoadThumbnailAsync(img, path);
             }
-            catch { }
 
             var overlay = new Border
             {
@@ -380,7 +478,7 @@ namespace ImgSeek
                     VerticalAlignment = VerticalAlignment.Center,
                     Child = new TextBlock
                     {
-                        Text = "Quick Preview",
+                        Text = isPdf ? "Open PDF" : "Quick Preview",
                         Foreground = Brushes.White,
                         FontSize = 11.5,
                         FontWeight = FontWeight.SemiBold
@@ -388,8 +486,23 @@ namespace ImgSeek
                 }
             };
 
-            var imgGrid = new Grid { Height = 160, Background = new SolidColorBrush(Color.Parse("#070B14")) };
-            imgGrid.Children.Add(img);
+            var imgGrid = new Grid { Height = 152, Background = new SolidColorBrush(Color.Parse("#070B14")) };
+            if (isPdf)
+            {
+                imgGrid.Children.Add(new TextBlock
+                {
+                    Text = "PDF Document",
+                    Foreground = new SolidColorBrush(Color.Parse("#94A3B8")),
+                    FontSize = 13,
+                    FontWeight = FontWeight.SemiBold,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+            }
+            else
+            {
+                imgGrid.Children.Add(img);
+            }
             imgGrid.Children.Add(overlay);
             sp.Children.Add(imgGrid);
 
@@ -415,18 +528,24 @@ namespace ImgSeek
             };
             card.PointerReleased += (_, e) =>
             {
-                if (e.InitialPressMouseButton == MouseButton.Left) OpenPreview(path);
+                if (e.InitialPressMouseButton == MouseButton.Left)
+                {
+                    if (isPdf) OpenFile(path);
+                    else OpenPreview(match);
+                }
             };
             card.KeyDown += (_, e) =>
             {
                 if (e.Key == Key.Enter || e.Key == Key.Space)
                 {
-                    OpenPreview(path);
+                    if (isPdf) OpenFile(path);
+                    else OpenPreview(match);
                     e.Handled = true;
                 }
             };
 
-            var foot = new DockPanel { Margin = new Thickness(10, 8, 10, 10) };
+            var footStack = new StackPanel { Margin = new Thickness(10, 8, 10, 10), Spacing = 5 };
+            var foot = new DockPanel();
 
             var copyBtn = new Button
             {
@@ -487,10 +606,54 @@ namespace ImgSeek
             foot.Children.Add(copyBtn);
             foot.Children.Add(extBadge);
             foot.Children.Add(fname);
-            sp.Children.Add(foot);
+            footStack.Children.Add(foot);
 
+            if (!string.IsNullOrWhiteSpace(snippet))
+            {
+                var snipTb = new TextBlock
+                {
+                    Text = snippet,
+                    Foreground = new SolidColorBrush(Color.Parse("#94A3B8")),
+                    FontSize = 11,
+                    MaxLines = 2,
+                    TextWrapping = TextWrapping.Wrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                ToolTip.SetTip(snipTb, snippet);
+                footStack.Children.Add(snipTb);
+            }
+
+            sp.Children.Add(footStack);
             card.Child = sp;
             parentPanel.Children.Add(card);
+        }
+
+        private async Task LoadThumbnailAsync(Image img, string path)
+        {
+            await _thumbGate.WaitAsync();
+            try
+            {
+                var bmp = await Task.Run(() =>
+                {
+                    try
+                    {
+                        using var fs = File.OpenRead(path);
+                        return Bitmap.DecodeToWidth(fs, 230);
+                    }
+                    catch
+                    {
+                        return null;
+                    }
+                });
+                if (bmp != null)
+                {
+                    await Dispatcher.UIThread.InvokeAsync(() => img.Source = bmp);
+                }
+            }
+            finally
+            {
+                _thumbGate.Release();
+            }
         }
 
         private async Task SetClipboardAsync(string text)
@@ -499,27 +662,38 @@ namespace ImgSeek
             if (clipboard != null) await clipboard.SetTextAsync(text);
         }
 
-        private void OpenPreview(string path)
+        private void OpenPreview(ScanMatch match)
         {
-            _previewIndex = _matches.IndexOf(path);
+            _previewIndex = _matches.FindIndex(m => m.FilePath == match.FilePath);
             if (_previewIndex < 0 && _matches.Count > 0) _previewIndex = 0;
-            LoadPreviewAtCurrentIndex(path);
+            LoadPreviewAtCurrentIndex(match);
             PreviewOverlay.IsVisible = true;
         }
 
-        private void LoadPreviewAtCurrentIndex(string? fallbackPath = null)
+        private void LoadPreviewAtCurrentIndex(ScanMatch? fallbackMatch = null)
         {
-            string? path = (_previewIndex >= 0 && _previewIndex < _matches.Count)
+            ScanMatch? current = (_previewIndex >= 0 && _previewIndex < _matches.Count)
                 ? _matches[_previewIndex]
-                : fallbackPath;
-            if (string.IsNullOrEmpty(path)) return;
+                : fallbackMatch;
+            if (current == null || string.IsNullOrEmpty(current.FilePath)) return;
 
-            PreviewTitle.Text = Path.GetFileName(path);
-            PreviewPath.Text = path;
+            PreviewTitle.Text = Path.GetFileName(current.FilePath);
+            PreviewPath.Text = current.FilePath;
+            if (!string.IsNullOrWhiteSpace(current.Snippet))
+            {
+                PreviewSnippet.Text = $"Match: {current.Snippet}";
+                PreviewSnippet.IsVisible = true;
+            }
+            else
+            {
+                PreviewSnippet.IsVisible = false;
+            }
 
             try
             {
-                PreviewImage.Source = new Bitmap(path);
+                PreviewImage.Source = Path.GetExtension(current.FilePath).Equals(".pdf", StringComparison.OrdinalIgnoreCase)
+                    ? null
+                    : new Bitmap(current.FilePath);
             }
             catch
             {
@@ -578,7 +752,9 @@ namespace ImgSeek
         private async void CopyPaths_Click(object? sender, RoutedEventArgs e)
         {
             if (_matches.Count == 0) return;
-            await SetClipboardAsync(string.Join(Environment.NewLine, _matches));
+            var paths = new List<string>(_matches.Count);
+            foreach (var m in _matches) paths.Add(m.FilePath);
+            await SetClipboardAsync(string.Join(Environment.NewLine, paths));
             ShowMsg($"Copied {_matches.Count} path(s) to clipboard.", error: false);
         }
 
@@ -597,9 +773,9 @@ namespace ImgSeek
 
             Directory.CreateDirectory(dest);
             int copied = 0, failed = 0;
-            foreach (var p in _matches)
+            foreach (var m in _matches)
             {
-                try { File.Copy(p, Path.Combine(dest, Path.GetFileName(p)), overwrite: true); copied++; }
+                try { File.Copy(m.FilePath, Path.Combine(dest, Path.GetFileName(m.FilePath)), overwrite: true); copied++; }
                 catch { failed++; }
             }
             ShowMsg(failed == 0
@@ -612,13 +788,16 @@ namespace ImgSeek
             if (_matches.Count == 0) return;
             try
             {
+                var paths = new List<string>(_matches.Count);
+                foreach (var m in _matches) paths.Add(m.FilePath);
+
                 string baseName = OcrScannerCore.SanitizeFileName(_activeTerm) + "_" + DateTime.Now.ToString("yyyyMMdd_HHmmss");
                 string htmlPath = Path.Combine(Path.GetTempPath(), "ImgSeek_" + baseName + ".html");
                 string batName = "ImgSeek_" + baseName + "_CopyFiles.bat";
                 string batPath = Path.Combine(Path.GetTempPath(), batName);
 
                 await File.WriteAllTextAsync(htmlPath, OcrScannerCore.BuildHtml(_lastResults, _activeTerm, batName), Encoding.UTF8);
-                await File.WriteAllTextAsync(batPath, OcrScannerCore.BuildCopyBat(_matches, _activeTerm), Encoding.UTF8);
+                await File.WriteAllTextAsync(batPath, OcrScannerCore.BuildCopyBat(paths, _activeTerm), Encoding.UTF8);
 
                 OpenFile(htmlPath);
                 ShowMsg("HTML gallery opened in browser.", error: false);
@@ -711,7 +890,7 @@ namespace ImgSeek
                     for (int i = 0; i < _matches.Count; i++)
                     {
                         string comma = (i == _matches.Count - 1) ? "" : ",";
-                        sb.AppendLine($"    \"{_matches[i].Replace("\\", "\\\\").Replace("\"", "\\\"")}\"{comma}");
+                        sb.AppendLine($"    \"{_matches[i].FilePath.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"{comma}");
                     }
                     sb.AppendLine("  ]");
                     sb.AppendLine("}");
@@ -720,12 +899,13 @@ namespace ImgSeek
                 else
                 {
                     var sb = new StringBuilder();
-                    sb.AppendLine("Index,FileName,FullPath");
+                    sb.AppendLine("Index,FileName,Snippet,FullPath");
                     for (int i = 0; i < _matches.Count; i++)
                     {
-                        string csvEscapedPath = _matches[i].Replace("\"", "\"\"");
-                        string name = Path.GetFileName(_matches[i]).Replace("\"", "\"\"");
-                        sb.AppendLine($"{i + 1},\"{name}\",\"{csvEscapedPath}\"");
+                        string csvEscapedPath = _matches[i].FilePath.Replace("\"", "\"\"");
+                        string csvEscapedSnip = _matches[i].Snippet.Replace("\"", "\"\"");
+                        string name = Path.GetFileName(_matches[i].FilePath).Replace("\"", "\"\"");
+                        sb.AppendLine($"{i + 1},\"{name}\",\"{csvEscapedSnip}\",\"{csvEscapedPath}\"");
                     }
                     await File.WriteAllTextAsync(filePath, sb.ToString(), Encoding.UTF8);
                 }
