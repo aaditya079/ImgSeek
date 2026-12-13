@@ -17,8 +17,8 @@ ImgSeek is a local Windows utility that **scans folders of images using built-in
 *   **🎨 Cohesive Dark UI & Vector Iconography**: Modern dark-slate desktop interface with unified `#8B5CF6` violet accents, crisp vector icons, high-contrast typography (WCAG AA), and full keyboard navigation (`Ctrl+F` to search, `Ctrl+O` to browse, `Esc` to cancel/dismiss).
 *   **🖼️ In-App Quick-Preview Lightbox**: Click any matched card (or press `Enter`/`Space`) to inspect the image full-size inside ImgSeek, step through matches with `←` / `→`, copy the path, or open it in your default viewer.
 *   **📂 Drag-and-Drop Overlay & Multi-Folder Support**: Drag folders directly onto the window with a live dropzone overlay, or enter multiple `;`-separated folder paths with one-click inline clear buttons.
-*   **🔑 Grouped Multiple Keywords**: Enter multiple search keywords separated by commas `,` or semicolons `;`. ImgSeek visually groups matches into labeled sections per keyword.
-*   **🧠 AND/OR & Regex Matching**: Toggle between matching *any* keyword (OR), requiring *all* keywords (AND), case-sensitive search, or regular expressions.
+*   **🔑 Grouped Multiple Keywords & Inline `&` (AND)**: Use commas `,` or semicolons `;` for OR clauses, and `&` to require multiple names/terms inside the **same** image (e.g. `Aadi & Nyte; Reze`). ImgSeek visually groups matches into labeled sections.
+*   **🧠 Global AND/OR & Regex Matching**: Toggle between matching *any* clause (OR), requiring *all* terms (AND), case-sensitive search, or regular expressions.
 *   **⚡ Local Hardware OCR**: Powered by the native Windows `Windows.Media.Ocr` engine. Runs 100% offline with zero internet access, zero external APIs, and no data leaks.
 *   **🌐 HTML Gallery, CSV & JSON Export**: Export matches to CSV/JSON, copy all paths, bulk-copy matched photos to another folder, or open a standalone interactive HTML gallery.
 *   **🔒 Security Hardened**: Safeguarded against ReDoS (Regular Expression Denial of Service) via strict timeout policies, and shielded against command injection by sanitizing all shell operators and quotes.
@@ -35,7 +35,7 @@ Launch the desktop application to browse folders, see real-time progress, and vi
 
 1. Go to the [**Latest GitHub Releases**](https://github.com/aaditya079/ImgSeek/releases/latest).
 2. Download and double-click the portable **`ImgSeek.exe`**.
-3. Choose a folder to scan, enter your search keywords (separated by commas or semicolons), and click **Scan**!
+3. Choose a folder to scan, enter your search keywords (use `,`/`;` for OR and `&` for AND within the same image), and click **Scan**!
    > [!TIP]
    > The app is built as a single-file executable, meaning you can copy `ImgSeek.exe` anywhere (like your Desktop or USB drive) and run it standalone.
    > 
@@ -49,7 +49,7 @@ Run a fast scan directly from your terminal using our pre-configured helper scri
 3. Enter your folder path and keyword when prompted to view search matches directly in the terminal!
    *   *CLI Arguments*:
        *   `-d`, `--dir`: Semi-colon separated folder paths to scan.
-       *   `-s`, `--search`: Search term (comma or semicolon separated keywords).
+       *   `-s`, `--search`: Search term (comma/semicolon for OR, `&` for AND within one image).
        *   `-a`, `--match-all`: Require all keywords to match (AND logic).
        *   `-c`, `--case`: Enable case-sensitive matching.
        *   `-r`, `--regex`: Treat search term as a regular expression.
